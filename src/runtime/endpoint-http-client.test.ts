@@ -3,50 +3,39 @@ import { Endpoint } from './endpoint.js';
 import type { EndpointConfiguration } from './endpoint.types.js';
 import { EndpointQueryClient } from './endpoint-query-client.js';
 import { HttpClient } from './http-client.js';
-import { HttpResponse } from './http-response.js';
+import type { HttpResponse } from './http-response.js';
 
 type Params = { id: number };
-type Data = { host: string };
+type Result = HttpResponse<{ owner: string }>;
 
-function createClient(host: string) {
-  const httpClient = new HttpClient({
+const config: EndpointConfiguration<Params> = {
+  params: ({ id }) => ({ path: `/items/${id}`, format: 'json' }),
+  requiredParams: ['id'],
+  path: ['items', '{id}'],
+  operationId: 'getItem',
+  tags: [],
+};
+
+function createClient(owner: string) {
+  return new HttpClient({
     baseUrl: 'https://api.test',
-    fetch: async () => Response.json({ host }),
+    fetch: async () => Response.json({ owner }),
   });
-  const request = vi.spyOn(httpClient, 'request');
-  return { httpClient, request, queryClient: new EndpointQueryClient() };
 }
 
-function createEndpoint(
-  getClient: () => ReturnType<typeof createClient>,
-  contract?: EndpointConfiguration<Params>['contract'],
-) {
-  class DynamicEndpoint extends Endpoint<HttpResponse<Data>, Params> {
+function createEndpoint(getClient: () => HttpClient, configuration = config) {
+  return new (class extends Endpoint<Result, Params> {
     override get httpClient() {
-      return getClient().httpClient;
+      return getClient();
     }
-
-    override get queryClient() {
-      return getClient().queryClient;
-    }
-  }
-
-  return new DynamicEndpoint({
-    params: ({ id }) => ({ path: `/items/${id}`, format: 'json' }),
-    requiredParams: ['id'],
-    path: ['items', '{id}'],
-    operationId: 'getItem',
-    tags: [],
-    contract,
-    validateContract: contract ? { params: true } : undefined,
-  });
+  })(configuration, new EndpointQueryClient());
 }
 
-test('query, infinite query and mutation retain their original HTTP client', async () => {
+test('deferred operations keep the HTTP client they were created with', async () => {
   const first = createClient('first');
-  const second = createClient('second');
-  let current = first;
-  const endpoint = createEndpoint(() => current);
+  const request = vi.spyOn(first, 'request');
+  let client = first;
+  const endpoint = createEndpoint(() => client);
   const lifetime = new AbortController();
   const options = {
     abortSignal: lifetime.signal,
@@ -54,88 +43,92 @@ test('query, infinite query and mutation retain their original HTTP client', asy
     params: { id: 1 },
   };
 
-  const query = endpoint.toQuery(options);
-  const infinite = endpoint.toInfiniteQuery({
-    ...options,
-    initialPageParam: 0,
-    getNextPageParam: () => undefined,
-  });
-  const mutation = endpoint.toMutation({ abortSignal: lifetime.signal });
-  current = second;
-  const otherQuery = endpoint.toQuery(options);
-
   try {
+    const query = endpoint.toQuery(options);
+    const infinite = endpoint.toInfiniteQuery({
+      ...options,
+      initialPageParam: 0,
+      getNextPageParam: () => undefined,
+    });
+    const mutation = endpoint.toMutation({ abortSignal: lifetime.signal });
+
+    client = createClient('second');
+    const other = endpoint.toQuery({ ...options, uniqKey: 'other' });
+
     await query.refetch({ throwOnError: true });
     await infinite.refetch({ throwOnError: true });
     await mutation.mutate({ id: 1 });
-    await otherQuery.refetch({ throwOnError: true });
+    await other.refetch({ throwOnError: true });
 
-    expect(query.data).toEqual({ host: 'first' });
-    expect(infinite.data?.pages).toEqual([{ host: 'first' }]);
-    expect(mutation.data).toEqual({ host: 'first' });
-    expect(otherQuery.data).toEqual({ host: 'second' });
-    expect(first.request).toHaveBeenCalledTimes(3);
-    expect(second.request).toHaveBeenCalledOnce();
-    expect(
-      first.request.mock.calls.every(([, target]) => target === endpoint),
-    ).toBe(true);
+    expect(query.data).toEqual({ owner: 'first' });
+    expect(infinite.data?.pages).toEqual([{ owner: 'first' }]);
+    expect(mutation.data).toEqual({ owner: 'first' });
+    expect(other.data).toEqual({ owner: 'second' });
+    expect(request.mock.calls.map(([, target]) => target)).toEqual([
+      endpoint,
+      endpoint,
+      endpoint,
+    ]);
   } finally {
     lifetime.abort();
-    first.queryClient.clear();
-    second.queryClient.clear();
+    endpoint.queryClient.clear();
   }
 });
 
-test('direct requests retain their HTTP client during async validation', async () => {
-  const first = createClient('first');
-  const second = createClient('second');
-  let current = first;
+test('direct requests keep their HTTP client across validation', async () => {
+  let client = createClient('first');
   const validation = Promise.withResolvers<void>();
-  const endpoint = createEndpoint(() => current, {
-    params: {
-      async safeParseAsync(input) {
-        await validation.promise;
-        return { success: true, data: input };
+  const endpoint = createEndpoint(() => client, {
+    ...config,
+    validateContract: { params: true },
+    contract: {
+      params: {
+        async safeParseAsync(data) {
+          await validation.promise;
+          return { success: true, data };
+        },
       },
     },
   });
 
   const pending = endpoint({ id: 1 });
-  current = second;
+  client = createClient('second');
   validation.resolve();
 
-  await expect(pending).resolves.toMatchObject({ data: { host: 'first' } });
-  expect(first.request).toHaveBeenCalledOnce();
-  expect(second.request).not.toHaveBeenCalled();
+  await expect(pending).resolves.toMatchObject({ data: { owner: 'first' } });
 });
 
-test('a custom request can run without configuring an HTTP client', async () => {
-  const client = createClient('unused');
-  const { configuration } = createEndpoint(() => client);
-  const endpoint = new Endpoint<HttpResponse<Data>, Params>(
-    configuration,
-    client.queryClient,
+test('custom requests work without an HTTP client, even if installed later', async () => {
+  const endpoint = new Endpoint<Result, Params>(
+    config,
+    new EndpointQueryClient(),
   );
-  const response = new HttpResponse<Data>(Response.json({ host: 'custom' }), {
-    url: 'https://api.test/items/1',
-    params: {},
-  });
-  await response.resolveBody('json');
-  const request = vi.spyOn(endpoint, 'request').mockResolvedValue(response);
   const lifetime = new AbortController();
-  const query = endpoint.toQuery({
-    params: { id: 1 },
-    enabled: false,
+  const options = {
     abortSignal: lifetime.signal,
-  });
+    enabled: false,
+    params: { id: 1 },
+  };
 
   try {
+    const query = endpoint.toQuery(options);
+    await expect(query.refetch({ throwOnError: true })).rejects.toThrow(
+      'Error #3',
+    );
+
+    const response = await createClient('custom').request<Result>(
+      config.params({ id: 1 }),
+    );
+    const request = vi.spyOn(endpoint, 'request').mockResolvedValue(response);
+    const other = endpoint.toQuery({ ...options, uniqKey: 'other' });
+
     await query.refetch({ throwOnError: true });
-    expect(query.data).toEqual({ host: 'custom' });
-    expect(request).toHaveBeenCalledOnce();
-    expect(client.request).not.toHaveBeenCalled();
+    await other.refetch({ throwOnError: true });
+    expect(query.data).toEqual({ owner: 'custom' });
+    expect(other.data).toEqual({ owner: 'custom' });
+    expect(request).toHaveBeenCalledTimes(2);
   } finally {
     lifetime.abort();
-    client.queryClient.clear();
+    endpoint.queryClient.clear();
   }
 });

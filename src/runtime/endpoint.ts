@@ -32,11 +32,6 @@ import type { EndpointQueryClient } from './endpoint-query-client.js';
 import type { HttpClient } from './http-client.js';
 import { type AnyResponse, isHttpResponse } from './http-response.js';
 import { createUniqueId } from './utils/create-unique-id.js';
-import {
-  captureHttpClient,
-  MissingHttpClientError,
-  requestHttpClients,
-} from './utils/request-http-client.js';
 
 function isContractOptionEnabled(
   option: boolean | { params?: boolean; data?: boolean } | undefined,
@@ -171,10 +166,10 @@ export class Endpoint<
           '[mobx-tanstack-query-api] Endpoint HTTP client is not configured. ' +
           'Pass an HttpClient to the Endpoint constructor before making a request.\n' +
           'More info: https://js2me.github.io/mobx-tanstack-query-api/errors/3';
-        throw new MissingHttpClientError(`Error #3: ${errorMessage}`);
+        throw new Error(`Error #3: ${errorMessage}`);
       }
 
-      throw new MissingHttpClientError(
+      throw new Error(
         'Error #3: https://js2me.github.io/mobx-tanstack-query-api/errors/3',
       );
     }
@@ -416,14 +411,37 @@ export class Endpoint<
    *
    * [**Documentation**](https://js2me.github.io/mobx-tanstack-query-api/endpoints/#request)
    */
-  async request(
+  request(
     ...args: IsPartial<TParams> extends true
       ? [params?: Maybe<TParams>]
       : [params: TParams]
   ) {
-    const rawParams = (args[0] ?? {}) as TParams;
-    const httpClient =
-      requestHttpClients.get(rawParams) ?? captureHttpClient(this);
+    return this.executeRequest(args[0]);
+  }
+
+  /** @internal Bind the default transport without freezing request overrides. */
+  bindRequest(): typeof this.request {
+    let bound: typeof this.request | undefined;
+    if (this.request === defaultRequest) {
+      try {
+        const httpClient = this.httpClient;
+        bound = (...args) => this.executeRequest(args[0], httpClient);
+      } catch (error) {
+        // Missing transport should only fail when the request runs.
+        bound = () => Promise.reject(error);
+      }
+    }
+    return (...args) =>
+      bound && this.request === defaultRequest
+        ? bound(...args)
+        : this.request(...args);
+  }
+
+  private async executeRequest(
+    input: Maybe<TParams>,
+    httpClient = this.httpClient,
+  ) {
+    const rawParams = (input ?? {}) as TParams;
 
     const contract = this.configuration.contract;
 
@@ -437,7 +455,7 @@ export class Endpoint<
           )) ?? rawParams) as TParams)
         : rawParams;
 
-    const response = await (httpClient ?? this.httpClient).request<TResponse>(
+    const response = await httpClient.request<TResponse>(
       this.configuration.params(params),
       this,
     );
@@ -636,3 +654,5 @@ export class Endpoint<
     >(this, this.queryClient, options);
   }
 }
+
+const defaultRequest = Endpoint.prototype.request;
