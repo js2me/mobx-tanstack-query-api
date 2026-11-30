@@ -162,16 +162,20 @@ export class Endpoint<
    */
   get httpClient(): HttpClient {
     if (!this.httpClientInstance) {
-      if (process.env.NODE_ENV !== 'production') {
-        const errorMessage =
-          '[mobx-tanstack-query-api] Endpoint HTTP client is not configured. ' +
-          'Pass an HttpClient to the Endpoint constructor before making a request.\n' +
-          'More info: https://js2me.github.io/mobx-tanstack-query-api/errors/3';
-        throw new Error(`Error #3: ${errorMessage}`);
-      }
-
-      throw new Error(
-        'Error #3: https://js2me.github.io/mobx-tanstack-query-api/errors/3',
+      const docsUrl =
+        'https://js2me.github.io/mobx-tanstack-query-api/errors/3';
+      const details =
+        process.env.NODE_ENV === 'production'
+          ? docsUrl
+          : '[mobx-tanstack-query-api] Endpoint HTTP client is not configured. ' +
+            'Pass an HttpClient to the Endpoint constructor before making a request.\n' +
+            `More info: ${docsUrl}`;
+      throw Object.defineProperty(
+        new Error(`Error #3: ${details}`),
+        missingHttpClient,
+        {
+          value: true,
+        },
       );
     }
 
@@ -422,19 +426,20 @@ export class Endpoint<
 
   /** @internal Bind the default transport without freezing request overrides. */
   [bindEndpointRequest](): typeof this.request {
-    let bound: typeof this.request | undefined;
+    let httpClient: HttpClient | undefined;
     if (this.request === defaultRequest) {
       try {
-        const httpClient = this.httpClient;
-        bound = (...args) => this.executeRequest(args[0], httpClient);
+        httpClient = this.httpClient;
       } catch (error) {
-        // Missing transport should only fail when the request runs.
-        bound = () => Promise.reject(error);
+        // If no client is configured yet, let request() read it when run.
+        if (!(error instanceof Error) || !(missingHttpClient in error)) {
+          throw error;
+        }
       }
     }
     return (...args) =>
-      bound && this.request === defaultRequest
-        ? bound(...args)
+      httpClient && this.request === defaultRequest
+        ? this.executeRequest(args[0], httpClient)
         : this.request(...args);
   }
 
@@ -657,3 +662,4 @@ export class Endpoint<
 }
 
 const defaultRequest = Endpoint.prototype.request;
+const missingHttpClient = Symbol('missingHttpClient');

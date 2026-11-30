@@ -24,10 +24,13 @@ function createClient(owner: string) {
   });
 }
 
-function createEndpoint(getClient: () => HttpClient, configuration = config) {
+function createEndpoint(
+  getClient: () => HttpClient | undefined,
+  configuration = config,
+) {
   return new (class extends Endpoint<Result, Params> {
     override get httpClient() {
-      return getClient();
+      return getClient() ?? super.httpClient;
     }
   })(configuration, new EndpointQueryClient());
 }
@@ -103,11 +106,9 @@ test('direct requests keep their HTTP client across validation', async () => {
   await expect(pending).resolves.toMatchObject({ data: { owner: 'first' } });
 });
 
-test('custom requests work without an HTTP client, even if installed later', async () => {
-  const endpoint = new Endpoint<Result, Params>(
-    config,
-    new EndpointQueryClient(),
-  );
+test('queries can use a custom request or a client configured later', async () => {
+  let client: HttpClient | undefined;
+  const endpoint = createEndpoint(() => client);
   const lifetime = new AbortController();
   const options = {
     abortSignal: lifetime.signal,
@@ -132,8 +133,24 @@ test('custom requests work without an HTTP client, even if installed later', asy
     expect(query.data).toEqual({ owner: 'custom' });
     expect(other.data).toEqual({ owner: 'custom' });
     expect(request).toHaveBeenCalledTimes(2);
+
+    request.mockRestore();
+    client = createClient('configured');
+    await query.refetch({ throwOnError: true });
+    expect(query.data).toEqual({ owner: 'configured' });
   } finally {
     lifetime.abort();
     endpoint.queryClient.clear();
   }
+});
+
+test('unexpected HTTP client getter errors fail during query construction', () => {
+  const error = new Error('HTTP client configuration failed');
+  const endpoint = createEndpoint(() => {
+    throw error;
+  });
+
+  expect(() => endpoint.toQuery({ enabled: false, params: { id: 1 } })).toThrow(
+    error,
+  );
 });
