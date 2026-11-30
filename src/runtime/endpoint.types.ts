@@ -4,7 +4,12 @@ import type {
 } from 'yummies/types';
 import type { Endpoint } from './endpoint.js';
 import type { InvalidateEndpointsFilters } from './endpoint-query-client.types.js';
-import type { FullRequestParams } from './http-client.js';
+import type { FullRequestParams, HttpClient } from './http-client.js';
+
+export interface EndpointTransportOptions {
+  /** Use this client for requests made by the operation. */
+  httpClient?: HttpClient;
+}
 
 /** Type-level check for whether all properties of an object are optional. */
 export type IsPartial<T> = IsPartialFromYummiesTypes<T>;

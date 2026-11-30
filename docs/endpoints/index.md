@@ -43,6 +43,20 @@ const getShotgunsQuery = getShotguns.toQuery({
 const createShotgunMutation = getShotguns.toMutation({});
 ```
 
+### Sharing an endpoint across apps
+
+When two apps share an endpoint and choose the HTTP client from the active app,
+a refetch after switching apps can use the wrong base URL or interceptors.
+Pass the originating app's client when creating the query to keep using it
+after the switch.
+
+```ts
+const inventory = getShotguns.toQuery(
+  { params: { page: 1 } },
+  { httpClient: inventoryAppClient },
+);
+```
+
 ## API reference
 
 <a id="constructor"></a>

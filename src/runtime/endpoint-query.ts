@@ -16,7 +16,7 @@ import type {
   ExcludedQueryKeys,
 } from './endpoint-query.types.js';
 import type { EndpointQueryClient } from './endpoint-query-client.js';
-import type { RequestParams } from './http-client.js';
+import type { HttpClient, RequestParams } from './http-client.js';
 import {
   createInternalQueryState,
   type InternalQueryState,
@@ -62,6 +62,7 @@ export class EndpointQuery<
           TData,
           TQueryData
         >),
+    httpClient?: HttpClient,
   ) {
     const internal = createInternalQueryState(endpoint, {
       endpointQueryClient,
@@ -96,7 +97,9 @@ export class EndpointQuery<
           requestParams,
         };
 
-        const response = await internal.endpoint.request(fixedInput);
+        const response = httpClient
+          ? await endpoint.request(fixedInput, httpClient)
+          : await endpoint.request(fixedInput);
 
         runInAction(() => {
           internal.query.response = response;

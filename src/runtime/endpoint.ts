@@ -13,6 +13,7 @@ import type { AnyObject, Defined, IsPartial, Maybe } from 'yummies/types';
 import type {
   EndpointConfiguration,
   EndpointMutationPresets,
+  EndpointTransportOptions,
 } from './endpoint.types.js';
 import { EndpointInfiniteQuery } from './endpoint-infinite-query.js';
 import type {
@@ -148,6 +149,11 @@ export class Endpoint<
   protected queryClientInstance?: EndpointQueryClient;
 
   protected httpClientInstance?: HttpClient;
+
+  /** Default HTTP client for deferred operations that omit the transport. */
+  protected get deferredHttpClient(): HttpClient | undefined {
+    return undefined;
+  }
 
   protected validateParams: boolean = false;
   protected validateData: boolean = false;
@@ -413,9 +419,10 @@ export class Endpoint<
    */
   async request(
     ...args: IsPartial<TParams> extends true
-      ? [params?: Maybe<TParams>]
-      : [params: TParams]
+      ? [params?: Maybe<TParams>, httpClient?: HttpClient]
+      : [params: TParams, httpClient?: HttpClient]
   ) {
+    const httpClient = args[1] ?? this.httpClient;
     const rawParams = (args[0] ?? {}) as TParams;
 
     const contract = this.configuration.contract;
@@ -430,7 +437,7 @@ export class Endpoint<
           )) ?? rawParams) as TParams)
         : rawParams;
 
-    const response = await this.httpClient.request<TResponse>(
+    const response = await httpClient.request<TResponse>(
       this.configuration.params(params),
       this,
     );
@@ -549,6 +556,7 @@ export class Endpoint<
       TMutationMeta,
       TContext
     >,
+    transport?: EndpointTransportOptions,
   ) {
     return new EndpointMutation<this, TData, TParams, TMutationMeta, TContext>(
       this,
@@ -559,6 +567,7 @@ export class Endpoint<
           options.invalidateEndpoints ??
           this.presets.mutations?.invalidateQueries,
       },
+      transport?.httpClient ?? this.deferredHttpClient,
     );
   }
 
@@ -582,11 +591,13 @@ export class Endpoint<
           TData,
           TQueryData
         >),
+    transport?: EndpointTransportOptions,
   ) {
     return new EndpointQuery<this, TQueryFnData, TError, TData, TQueryData>(
       this,
       this.queryClient,
       options,
+      transport?.httpClient ?? this.deferredHttpClient,
     );
   }
 
@@ -619,6 +630,7 @@ export class Endpoint<
           TPageParam,
           TData
         >),
+    transport?: EndpointTransportOptions,
   ) {
     return new EndpointInfiniteQuery<
       this,
@@ -626,6 +638,11 @@ export class Endpoint<
       TError,
       TPageParam,
       TData
-    >(this, this.queryClient, options);
+    >(
+      this,
+      this.queryClient,
+      options,
+      transport?.httpClient ?? this.deferredHttpClient,
+    );
   }
 }

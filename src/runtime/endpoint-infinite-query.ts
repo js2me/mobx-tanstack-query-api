@@ -20,7 +20,7 @@ import type {
   EndpointInfiniteQueryOptions,
 } from './endpoint-infinite-query.types.js';
 import type { EndpointQueryClient } from './endpoint-query-client.js';
-import type { RequestParams } from './http-client.js';
+import type { HttpClient, RequestParams } from './http-client.js';
 import {
   createInternalQueryState,
   type InternalQueryState,
@@ -65,6 +65,7 @@ export class EndpointInfiniteQuery<
           TPageParam,
           TData
         >),
+    httpClient?: HttpClient,
   ) {
     const internal = createInternalQueryState(endpoint, {
       isInfinite: true,
@@ -108,7 +109,9 @@ export class EndpointInfiniteQuery<
           requestParams,
         };
 
-        const response = await endpoint.request(fixedInput);
+        const response = httpClient
+          ? await endpoint.request(fixedInput, httpClient)
+          : await endpoint.request(fixedInput);
 
         runInAction(() => {
           internal.query.response = response as TEndpoint['__response'];
