@@ -1,5 +1,11 @@
 # mobx-tanstack-query-api
 
+## 0.61.1
+
+### Patch Changes
+
+- [#114](https://github.com/js2me/mobx-tanstack-query-api/pull/114) [`e8fb363`](https://github.com/js2me/mobx-tanstack-query-api/commit/e8fb363090c4d49b53980be3435b7f8c4896db3a) Thanks [@js2me](https://github.com/js2me)! - Allow queries and mutations to use an explicit HTTP client rather than resolving it when they run. Direct requests retain their client across asynchronous contract validation.
+
 ## 0.61.0
 
 ### Minor Changes
