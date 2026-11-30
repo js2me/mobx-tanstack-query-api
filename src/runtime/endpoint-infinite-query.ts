@@ -25,6 +25,10 @@ import {
   createInternalQueryState,
   type InternalQueryState,
 } from './utils/internal-query-state.js';
+import {
+  captureHttpClient,
+  requestHttpClients,
+} from './utils/request-http-client.js';
 
 const annotations = [
   [annotation.computedStruct, 'params'],
@@ -66,6 +70,7 @@ export class EndpointInfiniteQuery<
           TData
         >),
   ) {
+    const httpClient = captureHttpClient(endpoint);
     const internal = createInternalQueryState(endpoint, {
       isInfinite: true,
       endpointQueryClient,
@@ -108,6 +113,7 @@ export class EndpointInfiniteQuery<
           requestParams,
         };
 
+        if (httpClient) requestHttpClients.set(fixedInput, httpClient);
         const response = await endpoint.request(fixedInput);
 
         runInAction(() => {

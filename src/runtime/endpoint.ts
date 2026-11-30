@@ -32,6 +32,11 @@ import type { EndpointQueryClient } from './endpoint-query-client.js';
 import type { HttpClient } from './http-client.js';
 import { type AnyResponse, isHttpResponse } from './http-response.js';
 import { createUniqueId } from './utils/create-unique-id.js';
+import {
+  captureHttpClient,
+  MissingHttpClientError,
+  requestHttpClients,
+} from './utils/request-http-client.js';
 
 function isContractOptionEnabled(
   option: boolean | { params?: boolean; data?: boolean } | undefined,
@@ -166,10 +171,10 @@ export class Endpoint<
           '[mobx-tanstack-query-api] Endpoint HTTP client is not configured. ' +
           'Pass an HttpClient to the Endpoint constructor before making a request.\n' +
           'More info: https://js2me.github.io/mobx-tanstack-query-api/errors/3';
-        throw new Error(`Error #3: ${errorMessage}`);
+        throw new MissingHttpClientError(`Error #3: ${errorMessage}`);
       }
 
-      throw new Error(
+      throw new MissingHttpClientError(
         'Error #3: https://js2me.github.io/mobx-tanstack-query-api/errors/3',
       );
     }
@@ -417,6 +422,8 @@ export class Endpoint<
       : [params: TParams]
   ) {
     const rawParams = (args[0] ?? {}) as TParams;
+    const httpClient =
+      requestHttpClients.get(rawParams) ?? captureHttpClient(this);
 
     const contract = this.configuration.contract;
 
@@ -430,7 +437,7 @@ export class Endpoint<
           )) ?? rawParams) as TParams)
         : rawParams;
 
-    const response = await this.httpClient.request<TResponse>(
+    const response = await (httpClient ?? this.httpClient).request<TResponse>(
       this.configuration.params(params),
       this,
     );

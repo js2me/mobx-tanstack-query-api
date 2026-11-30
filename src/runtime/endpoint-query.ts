@@ -21,6 +21,10 @@ import {
   createInternalQueryState,
   type InternalQueryState,
 } from './utils/internal-query-state.js';
+import {
+  captureHttpClient,
+  requestHttpClients,
+} from './utils/request-http-client.js';
 
 export type EndpointQueryInternalSync<TEndpoint extends AnyEndpoint> = Pick<
   InternalQueryState<TEndpoint['__params']>,
@@ -63,6 +67,7 @@ export class EndpointQuery<
           TQueryData
         >),
   ) {
+    const httpClient = captureHttpClient(endpoint);
     const internal = createInternalQueryState(endpoint, {
       endpointQueryClient,
       // @ts-expect-error
@@ -96,6 +101,7 @@ export class EndpointQuery<
           requestParams,
         };
 
+        if (httpClient) requestHttpClients.set(fixedInput, httpClient);
         const response = await internal.endpoint.request(fixedInput);
 
         runInAction(() => {
