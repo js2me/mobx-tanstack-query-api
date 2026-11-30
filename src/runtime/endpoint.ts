@@ -151,7 +151,7 @@ export class Endpoint<
   protected httpClientInstance?: HttpClient;
 
   /** Default HTTP client for deferred operations that omit the transport. */
-  protected get operationHttpClient(): HttpClient | undefined {
+  protected get deferredHttpClient(): HttpClient | undefined {
     return undefined;
   }
 
@@ -567,7 +567,7 @@ export class Endpoint<
           options.invalidateEndpoints ??
           this.presets.mutations?.invalidateQueries,
       },
-      transport?.httpClient ?? this.operationHttpClient,
+      transport?.httpClient ?? this.deferredHttpClient,
     );
   }
 
@@ -597,7 +597,7 @@ export class Endpoint<
       this,
       this.queryClient,
       options,
-      transport?.httpClient ?? this.operationHttpClient,
+      transport?.httpClient ?? this.deferredHttpClient,
     );
   }
 
@@ -642,7 +642,7 @@ export class Endpoint<
       this,
       this.queryClient,
       options,
-      transport?.httpClient ?? this.operationHttpClient,
+      transport?.httpClient ?? this.deferredHttpClient,
     );
   }
 }
