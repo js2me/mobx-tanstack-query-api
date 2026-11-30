@@ -13,6 +13,7 @@ import type { AnyObject, Defined, IsPartial, Maybe } from 'yummies/types';
 import type {
   EndpointConfiguration,
   EndpointMutationPresets,
+  EndpointTransportOptions,
 } from './endpoint.types.js';
 import { EndpointInfiniteQuery } from './endpoint-infinite-query.js';
 import type {
@@ -31,7 +32,6 @@ import type {
 import type { EndpointQueryClient } from './endpoint-query-client.js';
 import type { HttpClient } from './http-client.js';
 import { type AnyResponse, isHttpResponse } from './http-response.js';
-import { bindEndpointRequest } from './utils/bind-endpoint-request.js';
 import { createUniqueId } from './utils/create-unique-id.js';
 
 function isContractOptionEnabled(
@@ -150,6 +150,11 @@ export class Endpoint<
 
   protected httpClientInstance?: HttpClient;
 
+  /** Default HTTP client for deferred operations that omit the transport. */
+  protected get operationHttpClient(): HttpClient | undefined {
+    return undefined;
+  }
+
   protected validateParams: boolean = false;
   protected validateData: boolean = false;
   protected throwParams: boolean = false;
@@ -162,20 +167,16 @@ export class Endpoint<
    */
   get httpClient(): HttpClient {
     if (!this.httpClientInstance) {
-      const docsUrl =
-        'https://js2me.github.io/mobx-tanstack-query-api/errors/3';
-      const details =
-        process.env.NODE_ENV === 'production'
-          ? docsUrl
-          : '[mobx-tanstack-query-api] Endpoint HTTP client is not configured. ' +
-            'Pass an HttpClient to the Endpoint constructor before making a request.\n' +
-            `More info: ${docsUrl}`;
-      throw Object.defineProperty(
-        new Error(`Error #3: ${details}`),
-        missingHttpClient,
-        {
-          value: true,
-        },
+      if (process.env.NODE_ENV !== 'production') {
+        const errorMessage =
+          '[mobx-tanstack-query-api] Endpoint HTTP client is not configured. ' +
+          'Pass an HttpClient to the Endpoint constructor before making a request.\n' +
+          'More info: https://js2me.github.io/mobx-tanstack-query-api/errors/3';
+        throw new Error(`Error #3: ${errorMessage}`);
+      }
+
+      throw new Error(
+        'Error #3: https://js2me.github.io/mobx-tanstack-query-api/errors/3',
       );
     }
 
@@ -416,38 +417,13 @@ export class Endpoint<
    *
    * [**Documentation**](https://js2me.github.io/mobx-tanstack-query-api/endpoints/#request)
    */
-  request(
+  async request(
     ...args: IsPartial<TParams> extends true
-      ? [params?: Maybe<TParams>]
-      : [params: TParams]
+      ? [params?: Maybe<TParams>, httpClient?: HttpClient]
+      : [params: TParams, httpClient?: HttpClient]
   ) {
-    return this.executeRequest(args[0]);
-  }
-
-  /** @internal Bind the default transport without freezing request overrides. */
-  [bindEndpointRequest](): typeof this.request {
-    let httpClient: HttpClient | undefined;
-    if (this.request === defaultRequest) {
-      try {
-        httpClient = this.httpClient;
-      } catch (error) {
-        // If no client is configured yet, let request() read it when run.
-        if (!(error instanceof Error) || !(missingHttpClient in error)) {
-          throw error;
-        }
-      }
-    }
-    return (...args) =>
-      httpClient && this.request === defaultRequest
-        ? this.executeRequest(args[0], httpClient)
-        : this.request(...args);
-  }
-
-  private async executeRequest(
-    input: Maybe<TParams>,
-    httpClient = this.httpClient,
-  ) {
-    const rawParams = (input ?? {}) as TParams;
+    const httpClient = args[1] ?? this.httpClient;
+    const rawParams = (args[0] ?? {}) as TParams;
 
     const contract = this.configuration.contract;
 
@@ -580,6 +556,7 @@ export class Endpoint<
       TMutationMeta,
       TContext
     >,
+    transport?: EndpointTransportOptions,
   ) {
     return new EndpointMutation<this, TData, TParams, TMutationMeta, TContext>(
       this,
@@ -590,6 +567,7 @@ export class Endpoint<
           options.invalidateEndpoints ??
           this.presets.mutations?.invalidateQueries,
       },
+      transport?.httpClient ?? this.operationHttpClient,
     );
   }
 
@@ -613,11 +591,13 @@ export class Endpoint<
           TData,
           TQueryData
         >),
+    transport?: EndpointTransportOptions,
   ) {
     return new EndpointQuery<this, TQueryFnData, TError, TData, TQueryData>(
       this,
       this.queryClient,
       options,
+      transport?.httpClient ?? this.operationHttpClient,
     );
   }
 
@@ -650,6 +630,7 @@ export class Endpoint<
           TPageParam,
           TData
         >),
+    transport?: EndpointTransportOptions,
   ) {
     return new EndpointInfiniteQuery<
       this,
@@ -657,9 +638,11 @@ export class Endpoint<
       TError,
       TPageParam,
       TData
-    >(this, this.queryClient, options);
+    >(
+      this,
+      this.queryClient,
+      options,
+      transport?.httpClient ?? this.operationHttpClient,
+    );
   }
 }
-
-const defaultRequest = Endpoint.prototype.request;
-const missingHttpClient = Symbol('missingHttpClient');

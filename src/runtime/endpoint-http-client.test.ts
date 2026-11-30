@@ -35,7 +35,7 @@ function createEndpoint(
   })(configuration, new EndpointQueryClient());
 }
 
-test('deferred operations keep the HTTP client they were created with', async () => {
+test('deferred operations use the explicitly supplied HTTP client', async () => {
   const first = createClient('first');
   const request = vi.spyOn(first, 'request');
   let client = first;
@@ -48,20 +48,27 @@ test('deferred operations keep the HTTP client they were created with', async ()
   };
 
   try {
-    const query = new EndpointQuery<typeof endpoint>(
-      endpoint,
-      endpoint.queryClient,
-      options,
+    const transport = { httpClient: first };
+    const query = endpoint.toQuery(() => options, transport);
+    const infinite = endpoint.toInfiniteQuery(
+      {
+        ...options,
+        initialPageParam: 0,
+        getNextPageParam: () => undefined,
+      },
+      transport,
     );
-    const infinite = endpoint.toInfiniteQuery({
-      ...options,
-      initialPageParam: 0,
-      getNextPageParam: () => undefined,
-    });
-    const mutation = endpoint.toMutation({ abortSignal: lifetime.signal });
+    const mutation = endpoint.toMutation(
+      { abortSignal: lifetime.signal },
+      transport,
+    );
 
     client = createClient('second');
-    const other = endpoint.toQuery({ ...options, uniqKey: 'other' });
+    const other = new EndpointQuery<typeof endpoint>(
+      endpoint,
+      endpoint.queryClient,
+      { ...options, uniqKey: 'other' },
+    );
 
     await query.refetch({ throwOnError: true });
     await infinite.refetch({ throwOnError: true });
@@ -132,7 +139,7 @@ test('queries can use a custom request or a client configured later', async () =
     await other.refetch({ throwOnError: true });
     expect(query.data).toEqual({ owner: 'custom' });
     expect(other.data).toEqual({ owner: 'custom' });
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls.map((args) => args.length)).toEqual([1, 1]);
 
     request.mockRestore();
     client = createClient('configured');
@@ -144,13 +151,17 @@ test('queries can use a custom request or a client configured later', async () =
   }
 });
 
-test('unexpected HTTP client getter errors fail during query construction', () => {
+test('operations without an explicit client read the getter only when run', async () => {
   const error = new Error('HTTP client configuration failed');
   const endpoint = createEndpoint(() => {
     throw error;
   });
 
-  expect(() => endpoint.toQuery({ enabled: false, params: { id: 1 } })).toThrow(
-    error,
-  );
+  const query = endpoint.toQuery({ enabled: false, params: { id: 1 } });
+  try {
+    await expect(query.refetch({ throwOnError: true })).rejects.toBe(error);
+  } finally {
+    query.destroy();
+    endpoint.queryClient.clear();
+  }
 });
