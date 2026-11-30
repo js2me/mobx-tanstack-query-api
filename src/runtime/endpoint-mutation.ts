@@ -8,6 +8,7 @@ import type {
 import type { EndpointQueryClient } from './endpoint-query-client.js';
 import type { InvalidateEndpointsFilters } from './endpoint-query-client.types.js';
 import type { RequestParams } from './http-client.js';
+import { bindEndpointRequest } from './utils/bind-endpoint-request.js';
 
 /**
  * [**Documentation**](https://js2me.github.io/mobx-tanstack-query-api/endpoint-mutations/)
@@ -45,7 +46,7 @@ export class EndpointMutation<
       TOnMutateResult
     >,
   ) {
-    const request = endpoint.bindRequest();
+    const request = endpoint[bindEndpointRequest]();
     const queryClient = overridedQueryClient ?? inputQueryClient;
     super({
       ...mutationOptions,

@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { Endpoint } from './endpoint.js';
 import type { EndpointConfiguration } from './endpoint.types.js';
+import { EndpointQuery } from './endpoint-query.js';
 import { EndpointQueryClient } from './endpoint-query-client.js';
 import { HttpClient } from './http-client.js';
 import type { HttpResponse } from './http-response.js';
@@ -44,7 +45,11 @@ test('deferred operations keep the HTTP client they were created with', async ()
   };
 
   try {
-    const query = endpoint.toQuery(options);
+    const query = new EndpointQuery<typeof endpoint>(
+      endpoint,
+      endpoint.queryClient,
+      options,
+    );
     const infinite = endpoint.toInfiniteQuery({
       ...options,
       initialPageParam: 0,

@@ -31,6 +31,7 @@ import type {
 import type { EndpointQueryClient } from './endpoint-query-client.js';
 import type { HttpClient } from './http-client.js';
 import { type AnyResponse, isHttpResponse } from './http-response.js';
+import { bindEndpointRequest } from './utils/bind-endpoint-request.js';
 import { createUniqueId } from './utils/create-unique-id.js';
 
 function isContractOptionEnabled(
@@ -420,7 +421,7 @@ export class Endpoint<
   }
 
   /** @internal Bind the default transport without freezing request overrides. */
-  bindRequest(): typeof this.request {
+  [bindEndpointRequest](): typeof this.request {
     let bound: typeof this.request | undefined;
     if (this.request === defaultRequest) {
       try {

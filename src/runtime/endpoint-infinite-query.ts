@@ -21,6 +21,7 @@ import type {
 } from './endpoint-infinite-query.types.js';
 import type { EndpointQueryClient } from './endpoint-query-client.js';
 import type { RequestParams } from './http-client.js';
+import { bindEndpointRequest } from './utils/bind-endpoint-request.js';
 import {
   createInternalQueryState,
   type InternalQueryState,
@@ -66,7 +67,7 @@ export class EndpointInfiniteQuery<
           TData
         >),
   ) {
-    const request = endpoint.bindRequest();
+    const request = endpoint[bindEndpointRequest]();
     const internal = createInternalQueryState(endpoint, {
       isInfinite: true,
       endpointQueryClient,
