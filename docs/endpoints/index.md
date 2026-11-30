@@ -23,15 +23,6 @@ if (getShotguns.checkResponse(response, 200)) {
 
 ## Query and mutation helpers
 
-Pass `{ httpClient }` as the second argument to `toQuery()`,
-`toInfiniteQuery()`, or `toMutation()` to use a specific HTTP client for
-that operation. If omitted, the endpoint resolves its HTTP client when
-`request()` runs. Endpoint subclasses can provide a default for deferred
-operations by overriding the protected `operationHttpClient` getter.
-
-If you override `request(params, httpClient?)` and delegate to the standard
-implementation, forward the client as the second argument.
-
 You can transform an endpoint into higher-level helpers:
 
 - Use `.toQuery()` to create an `EndpointQuery`
@@ -50,6 +41,20 @@ const getShotgunsQuery = getShotguns.toQuery({
 });
 
 const createShotgunMutation = getShotguns.toMutation({});
+```
+
+### Sharing an endpoint across apps
+
+When two apps share an endpoint and choose the HTTP client from the active app,
+a refetch after switching apps can use the wrong base URL or interceptors.
+Pass the originating app's client when creating the query to keep using it
+after the switch.
+
+```ts
+const inventory = getShotguns.toQuery(
+  { params: { page: 1 } },
+  { httpClient: inventoryAppClient },
+);
 ```
 
 ## API reference
