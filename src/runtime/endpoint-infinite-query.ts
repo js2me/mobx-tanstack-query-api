@@ -12,7 +12,7 @@ import {
 import * as annotation from 'yummies/mobx';
 import { applyObservable, type ObservableAnnotationsArray } from 'yummies/mobx';
 import { typeGuard } from 'yummies/type-guard';
-import type { AnyObject, Maybe, MaybeFalsy } from 'yummies/types';
+import type { AnyObject, MaybeFalsy } from 'yummies/types';
 import type { AnyEndpoint } from './endpoint.types.js';
 import type {
   EndpointInfiniteQueryFlattenOptions,
@@ -20,11 +20,12 @@ import type {
   EndpointInfiniteQueryOptions,
 } from './endpoint-infinite-query.types.js';
 import type { EndpointQueryClient } from './endpoint-query-client.js';
-import type { HttpClient, RequestParams } from './http-client.js';
+import type { HttpClient } from './http-client.js';
 import {
   createInternalQueryState,
   type InternalQueryState,
 } from './utils/internal-query-state.js';
+import { withRequestSignal } from './utils/with-request-signal.js';
 
 const annotations = [
   [annotation.computedStruct, 'params'],
@@ -94,19 +95,9 @@ export class EndpointInfiniteQuery<
           internal.mergePageParam,
         );
 
-        let requestParams = mergedParams.requestParams as Maybe<RequestParams>;
-
-        if (requestParams) {
-          if (!requestParams.signal) {
-            requestParams.signal = ctx.signal;
-          }
-        } else {
-          requestParams = { signal: ctx.signal };
-        }
-
         const fixedInput = {
           ...mergedParams,
-          requestParams,
+          requestParams: withRequestSignal(mergedParams.requestParams, ctx),
         };
 
         const response = httpClient

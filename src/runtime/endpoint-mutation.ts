@@ -7,7 +7,8 @@ import type {
 } from './endpoint-mutation.types.js';
 import type { EndpointQueryClient } from './endpoint-query-client.js';
 import type { InvalidateEndpointsFilters } from './endpoint-query-client.types.js';
-import type { HttpClient, RequestParams } from './http-client.js';
+import type { HttpClient } from './http-client.js';
+import { withRequestSignal } from './utils/with-request-signal.js';
 
 /**
  * [**Documentation**](https://js2me.github.io/mobx-tanstack-query-api/endpoint-mutations/)
@@ -92,19 +93,9 @@ export class EndpointMutation<
         }
       },
       mutationFn: async (input, context) => {
-        let requestParams = input?.requestParams as Maybe<RequestParams>;
-
-        if (requestParams) {
-          if (!requestParams.signal) {
-            requestParams.signal = context.signal;
-          }
-        } else {
-          requestParams = { signal: context.signal };
-        }
-
         const fixedInput = {
           ...input,
-          requestParams,
+          requestParams: withRequestSignal(input?.requestParams, context),
         };
 
         const response = httpClient

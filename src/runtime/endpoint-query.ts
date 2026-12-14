@@ -8,7 +8,7 @@ import { runInAction } from 'mobx';
 import { Query, type QueryUpdateOptionsAllVariants } from 'mobx-tanstack-query';
 import * as annotation from 'yummies/mobx';
 import { applyObservable, type ObservableAnnotationsArray } from 'yummies/mobx';
-import type { Maybe, MaybeFalsy } from 'yummies/types';
+import type { MaybeFalsy } from 'yummies/types';
 import type { AnyEndpoint } from './endpoint.types.js';
 import type {
   EndpointQueryFlattenOptions,
@@ -16,11 +16,12 @@ import type {
   ExcludedQueryKeys,
 } from './endpoint-query.types.js';
 import type { EndpointQueryClient } from './endpoint-query-client.js';
-import type { HttpClient, RequestParams } from './http-client.js';
+import type { HttpClient } from './http-client.js';
 import {
   createInternalQueryState,
   type InternalQueryState,
 } from './utils/internal-query-state.js';
+import { withRequestSignal } from './utils/with-request-signal.js';
 
 export type EndpointQueryInternalSync<TEndpoint extends AnyEndpoint> = Pick<
   InternalQueryState<TEndpoint['__params']>,
@@ -82,19 +83,9 @@ export class EndpointQuery<
           }
         });
 
-        let requestParams = params.requestParams as Maybe<RequestParams>;
-
-        if (requestParams) {
-          if (!requestParams.signal) {
-            requestParams.signal = ctx.signal;
-          }
-        } else {
-          requestParams = { signal: ctx.signal };
-        }
-
         const fixedInput = {
           ...params,
-          requestParams,
+          requestParams: withRequestSignal(params.requestParams, ctx),
         };
 
         const response = httpClient
