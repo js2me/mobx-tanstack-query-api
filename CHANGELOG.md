@@ -1,5 +1,11 @@
 # mobx-tanstack-query-api
 
+## 0.61.2
+
+### Patch Changes
+
+- [#116](https://github.com/js2me/mobx-tanstack-query-api/pull/116) [`90965d8`](https://github.com/js2me/mobx-tanstack-query-api/commit/90965d8a29b055f3a5b5bae29be5e1a4f454afee) Thanks [@js2me](https://github.com/js2me)! - Keep abort signals out of cached query keys and reusable mutation inputs. Queries and infinite queries can now refetch after cancellation when `requestParams` is provided. Explicit request signals still take precedence.
+
 ## 0.61.1
 
 ### Patch Changes
