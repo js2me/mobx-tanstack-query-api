@@ -1,3 +1,3 @@
-import type { ParsedRoute } from 'swagger-typescript-api';
+import type { ParsedRoute } from './compiler.js';
 
 export type EndpointData = ParsedRoute;

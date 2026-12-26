@@ -1,5 +1,6 @@
 import { splitTextByLines } from 'yummies/text';
 import type { AnyObject } from 'yummies/types';
+import { formatResponseType } from '../compiler/routes-jsdoc.js';
 import type { BaseTmplParams } from '../types/base-tmpl-params.js';
 
 export interface EndpointJSDocTmplParams extends BaseTmplParams {
@@ -192,7 +193,7 @@ export const endpointJSDocTmpl = (params: EndpointJSDocTmplParams) => {
       const responseTypeForDocs =
         response.isSuccess && operationSuccessResponseDisplayType
           ? operationSuccessResponseDisplayType
-          : response.type;
+          : formatResponseType(response.type);
       jsDocLines.push({
         name: `**${response.status}**`,
         content: `${_.replace(_.replace(responseTypeForDocs, /\/\*/g, String.raw`\*`), /\*\//g, '*\\')} ${response.description}`,

@@ -66,6 +66,8 @@
     }
   },
   "dependencies": {
+    "@biomejs/js-api": "6.0.0",
+    "@biomejs/wasm-nodejs": "2.5.2",
     "@tanstack/query-core": "^5.101.4",
     "@types/qs": "^6.15.1",
     "cac": "^7.0.0",
@@ -74,8 +76,9 @@
     "jiti": "^2.7.0",
     "mobx-tanstack-query": "^7.4.0 || ^8.0.0",
     "qs": "^6.15.3",
-    "swagger-typescript-api": "^13.13.0",
+    "swagger-typescript-api": "github:acacode/swagger-typescript-api#23d7f26da6f137aa9fbdd1f4cd89a923893a8fae",
     "ts-morph": "^28.0.0",
+    "yaml": "^2.9.1",
     "yummies": "^7.23.2"
   },
   "devDependencies": {
@@ -95,9 +98,11 @@
     "nodemon": "^3.1.14",
     "rimraf": "^6.1.3",
     "sborshik": "^3.5.0",
+    "swagger-typescript-api-v13": "npm:swagger-typescript-api@13.13.0",
     "typescript": "^6.0.3",
     "vite": "^8.2.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "zod": "^4.6.7"
   },
   "packageManager": "pnpm@9.5.0+sha512.140036830124618d624a2187b50d04289d5a087f326c9edfc0ccd733d76c4f52c3a313d4fc148794a2a9d81553016004e6742e8cf850670268a7387fc220c903"
 }

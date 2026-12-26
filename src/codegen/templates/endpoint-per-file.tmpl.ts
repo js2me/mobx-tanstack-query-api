@@ -1,5 +1,5 @@
-import type { ParsedRoute } from 'swagger-typescript-api';
 import type { AnyObject, Maybe } from 'yummies/types';
+import type { ParsedRoute } from '../types/compiler.js';
 import type { BaseTmplParams, MetaInfo } from '../types/index.js';
 import { collectEndpointLocalDataContractNames } from '../utils/data-contract-exclusion.js';
 import {
@@ -59,10 +59,9 @@ export const endpointPerFileTmpl = async (
     contractsCode,
   } = requestInfoTemplateResult;
 
-  const dataContactNames = collectComponentContractNames(
-    swaggerSchema,
-    utils.formatModelName,
-  );
+  const dataContactNames =
+    params.componentsContractNames ??
+    collectComponentContractNames(swaggerSchema, utils.formatModelName);
 
   const dataContractNamesInThisFile = collectEndpointLocalDataContractNames({
     dataContactNames: dataContactNames,
@@ -165,7 +164,7 @@ export const endpointPerFileTmpl = async (
     ],
   });
   const contentWithImportToken = await formatTSContent(`${LINTERS_IGNORE}
-      ${importsBlock}
+${[...(configuration.imports ?? []), importsBlock].join('\n')}
       ${endpointAliasesBlock}
 
       ${(

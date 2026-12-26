@@ -1,16 +1,8 @@
 import { rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { cloneDeep } from 'es-toolkit';
-import {
-  type GenerateApiConfiguration,
-  generateApi as generateApiFromSwagger,
-  type Hooks,
-  type ParsedRoute,
-} from 'swagger-typescript-api';
-import { callFunction } from 'yummies/common';
 import { toArray } from 'yummies/data';
-import type { AnyObject, Defined, Maybe } from 'yummies/types';
+import type { AnyObject, Maybe } from 'yummies/types';
+import { compileApi } from './compiler/index.js';
 import { allEndpointPerFileTmpl } from './templates/all-endpoints-per-file.tmpl.js';
 import { allExportsTmpl } from './templates/all-exports.tmpl.js';
 import { LINTERS_IGNORE } from './templates/constants.js';
@@ -22,15 +14,12 @@ import { newEndpointTmpl } from './templates/new-endpoint.tmpl/index.js';
 import type {
   AllImportFileParams,
   BaseTmplParams,
-  CodegenDataUtils,
   GenerateQueryApiParams,
   GenerateQueryApiParamsWithInput,
   MetaInfo,
-  RouteBaseInfo,
+  ParsedRoute,
 } from './types/index.js';
-import { compileDataContracts } from './utils/compile-data-contracts.js';
 import { computeExcludedDataContractNames } from './utils/data-contract-exclusion.js';
-import { DEFAULT_DATA_CONTRACT_TYPE_SUFFIX } from './utils/data-contract-type-suffix.js';
 import { generateExport } from './utils/generate-export.js';
 import {
   pruneDataContracts,
@@ -47,9 +36,6 @@ import { getZodContractSuffix } from './utils/zod/contract-suffix.js';
 
 export * from './types/index.js';
 
-const __filename = fileURLToPath(import.meta.url);
-
-const __dirname = path.dirname(__filename);
 const __execdirname = process.cwd();
 
 export const generateApi = async (
@@ -164,266 +150,27 @@ const generateApiSingle = async (
   };
 
   const paths = {
-    templates: path.resolve(__dirname, 'templates'),
-    requestInfoClass: path.resolve(
-      __dirname,
-      'templates/request-info-class.ejs',
-    ),
-    httpClient: path.resolve(__dirname, 'templates/http-client.ejs'),
-    createRequestInfoInstance: path.resolve(
-      __dirname,
-      'templates/create-request-info-instance.ejs',
-    ),
     outputDir: path.resolve(process.cwd(), params.output),
   };
-  const dataContractTypeSuffix =
-    params.dataContractTypeSuffix === false
-      ? ''
-      : (params.dataContractTypeSuffix ?? DEFAULT_DATA_CONTRACT_TYPE_SUFFIX);
-
   const inputLogLabel =
     typeof params.input === 'string' ? params.input : '<inline OpenAPI spec>';
 
   console.log('⏳ Preparing codegen...', 'input:', inputLogLabel);
 
-  //#region swagger-typescript-api
-  const swaggerTypescriptApiCodegenBaseParams: Parameters<
-    typeof generateApiFromSwagger
-  >[0] = {
-    httpClientType: 'fetch',
-    // Output cleanup is handled here (batch rm + codegenFs.cleanDir); avoid swagger doing it too.
-    cleanOutput: false,
-    modular: false,
-    patch: true,
-    typeSuffix: dataContractTypeSuffix,
-    singleHttpClient: true,
-    extractRequestBody: true,
-    extractRequestParams: false,
-    extractResponseBody: true,
-    extractResponseError: true,
-    extractResponses: true,
-    preferExistingSchemaNamesForExternalRefs: true,
-    generateResponses: true,
-    generateClient: false,
-    addReadonly: true,
-    moduleNameFirstTag: true,
-    sortTypes: true,
-    templates: paths.templates.toString(),
-    primitiveTypeConstructs: (constructs: AnyObject) => {
-      const result = {
-        ...(constructs as any),
-        object: () => `Record<string, any>`,
-        float: () => `number`,
-        /** GitLab / some specs use OpenAPI 2-style `type: text` for strings */
-        text: () => `string`,
-      };
-
-      if (params.otherCodegenParams?.primitiveTypeConstructs) {
-        if (
-          typeof params.otherCodegenParams?.primitiveTypeConstructs ===
-          'function'
-        ) {
-          Object.assign(
-            result,
-            params.otherCodegenParams.primitiveTypeConstructs(result),
-          );
-        } else {
-          Object.assign(
-            result,
-            params.otherCodegenParams.primitiveTypeConstructs,
-          );
-        }
-      }
-
-      return result;
-    },
-    requestOptions: params.fetchSchemaRequestOptions,
-    ...params.otherCodegenParams,
-    ...(params.enumStyle !== undefined && { enumStyle: params.enumStyle }),
-  };
-
-  let codegenProcess!: any;
-
-  const prepareConfig: Defined<Hooks['onPrepareConfig']> = (config) => {
-    config.routes.combined?.forEach((routeInfo) => {
-      routeInfo.routes.sort((routeA, routeB) =>
-        routeA.routeName.usage.localeCompare(routeB.routeName.usage),
-      );
-    });
-    return params.otherCodegenParams?.hooks?.onPrepareConfig?.(config);
-  };
-
-  const formatRouteName: Defined<Hooks['onFormatRouteName']> = (
-    routeInfo,
-    usageRouteName,
-  ) => {
-    let formattedRouteName = usageRouteName;
-
-    if (
-      params.addPathSegmentToRouteName === true ||
-      typeof params.addPathSegmentToRouteName === 'number'
-    ) {
-      const pathSegmentForSuffix =
-        typeof params.addPathSegmentToRouteName === 'number'
-          ? params.addPathSegmentToRouteName
-          : 0;
-
-      const pathSegments = routeInfo.route.split('/').filter(Boolean);
-      const { _ } = codegenProcess.getRenderTemplateData()
-        .utils as CodegenDataUtils;
-
-      formattedRouteName = _.camelCase(
-        `${pathSegments[pathSegmentForSuffix] || ''}_${formattedRouteName}`,
-      );
-    }
-
-    const endpointName = formattedRouteName;
-
-    const resultRouteName =
-      params?.formatEndpointName?.(
-        endpointName,
-        routeInfo,
-        swaggerSchemaRefForHooks,
-      ) ??
-      swaggerTypescriptApiCodegenBaseParams?.hooks?.onFormatRouteName?.(
-        routeInfo,
-        endpointName,
-      ) ??
-      endpointName;
-
-    return (
-      params.otherCodegenParams?.hooks?.onFormatRouteName?.(
-        routeInfo,
-        resultRouteName,
-      ) ?? resultRouteName
-    );
-  };
-
-  const inputToCodegenInput = (input: Maybe<string | AnyObject>): AnyObject => {
-    const inputData: AnyObject = {};
-
-    if (typeof input === 'string') {
-      inputData.input = input;
-      inputData.url = input;
-    } else {
-      inputData.spec = input;
-    }
-
-    return inputData;
-  };
-  let contractsSchema: AnyObject | undefined;
-  let mixinSwaggerSchema: Maybe<AnyObject> = null;
-  /** Set in `onInit` so {@link GenerateQueryApiParams.formatEndpointName} can read the schema before `generateApiFromSwagger` resolves. */
-  let swaggerSchemaRefForHooks: AnyObject = {};
-
-  if (params.mixinInput) {
-    await generateApiFromSwagger({
-      ...(swaggerTypescriptApiCodegenBaseParams as any),
-      ...inputToCodegenInput(params.mixinInput),
-      hooks: {
-        onInit: (configuration, _codegenProcess) => {
-          mixinSwaggerSchema = cloneDeep(configuration.swaggerSchema);
-          swaggerSchemaRefForHooks = configuration.swaggerSchema as AnyObject;
-        },
-        onPrepareConfig: prepareConfig,
-        onFormatRouteName: formatRouteName,
-      },
-    });
-  }
-
-  const input = inputToCodegenInput(params.input);
-
-  const generated = await generateApiFromSwagger({
-    ...(swaggerTypescriptApiCodegenBaseParams as any),
-    ...input,
-    hooks: {
-      ...params.otherCodegenParams?.hooks,
-      onInit: (configuration, codeGenProcessFromInit) => {
-        codegenProcess = codeGenProcessFromInit;
-
-        const resultSwaggerSchema = configuration.swaggerSchema as AnyObject;
-
-        resultSwaggerSchema.components = resultSwaggerSchema.components || {};
-        resultSwaggerSchema.components.schemas =
-          resultSwaggerSchema.components.schemas || {};
-
-        resultSwaggerSchema.paths = {
-          ...resultSwaggerSchema.paths,
-          ...mixinSwaggerSchema?.paths,
-        };
-
-        resultSwaggerSchema.components.schemas = {
-          ...resultSwaggerSchema.components.schemas,
-          ...mixinSwaggerSchema?.components?.schemas,
-        };
-
-        swaggerSchemaRefForHooks = resultSwaggerSchema as AnyObject;
-
-        const initialized =
-          swaggerTypescriptApiCodegenBaseParams?.hooks?.onInit?.(
-            configuration,
-            codeGenProcessFromInit,
-          );
-        if (params.dataContractsCompiler) {
-          // Capture the effective schema before v13 extracts operation aliases.
-          contractsSchema = cloneDeep({
-            ...((initialized ?? configuration).swaggerSchema as AnyObject),
-            paths: {},
-          });
-          delete contractsSchema.webhooks;
-        }
-        return initialized;
-      },
-      onCreateRoute: (routeData) => {
-        const routeBaseInfo: RouteBaseInfo = {
-          operationId: routeData.raw.operationId,
-          path: routeData.request.path!,
-          method: routeData.request.method!,
-          contractName: null,
-          parsed: routeData,
-        };
-
-        if (routeData.request.path !== undefined) {
-          const prefix =
-            callFunction(
-              params.requestPathPrefix,
-              routeBaseInfo,
-              swaggerSchemaRefForHooks,
-            ) || '';
-          const suffix =
-            callFunction(
-              params.requestPathSuffix,
-              routeBaseInfo,
-              swaggerSchemaRefForHooks,
-            ) || '';
-
-          routeData.request.path = prefix + routeData.request.path + suffix;
-
-          if (typeof routeData.raw.route === 'string') {
-            routeData.raw.route = prefix + routeData.raw.route + suffix;
-          }
-        }
-
-        if (params.otherCodegenParams?.hooks?.onCreateRoute) {
-          return params.otherCodegenParams.hooks.onCreateRoute(routeData);
-        }
-
-        return routeData;
-      },
-      onPrepareConfig: prepareConfig,
-      onFormatRouteName: formatRouteName,
-    },
-  }).catch((e): never => throwSwaggerCodegenError(e, input, params.debug));
-
-  //#endregion
-
-  // Endpoint rendering determines which types belong in data-contracts.ts.
-  // Delay clean-up and writes until those contracts pass the compatibility check.
+  const input =
+    typeof params.input === 'string'
+      ? { input: params.input }
+      : { spec: params.input };
+  const generated = await compileApi(params).catch((error): never =>
+    throwSwaggerCodegenError(error, input, params.debug),
+  );
+  const { codegenProcess, configuration } = generated;
+  const { swaggerSchema } = configuration.config;
+  const { utils } = configuration;
+  const { _ } = utils;
+  // Render all files before replacing a previously successful generation.
   const pending: Array<() => void> = [];
-  const write = (action: () => void) => {
-    if (params.dataContractsCompiler) pending.push(action);
-    else action();
-  };
+  const write = (action: () => void) => pending.push(action);
   const absOutputPath = path.resolve(__execdirname, params.output);
   const clean =
     !vetoedPaths.has(absOutputPath) && !cleanedPaths.has(absOutputPath);
@@ -444,15 +191,6 @@ const generateApiSingle = async (
     }
   });
 
-  const swaggerSchema = ((generated.configuration as GenerateApiConfiguration)
-    .config?.swaggerSchema ??
-    (generated.configuration as AnyObject)?.swaggerSchema) as AnyObject;
-
-  const utils = codegenProcess.getRenderTemplateData()
-    .utils as CodegenDataUtils;
-
-  const { _ } = utils;
-
   const outputType = params.outputType ?? 'one-endpoint-per-file';
   const shouldGenerateBarrelFiles = !params.noBarrelFiles;
 
@@ -471,15 +209,14 @@ const generateApiSingle = async (
     'createDir' | 'removeDir' | 'createFile'
   >;
   const fs: Output = codegenProcess.fileSystem;
-  const preview =
-    params.dataContractsCompiler && params.removeUnusedTypes
-      ? new Map<string, string>()
-      : undefined;
+  const preview = generated.missing?.length
+    ? new Map<string, string>()
+    : undefined;
   const codegenFs: Output = {
     createDir: (dir) => write(() => fs.createDir(dir)),
     removeDir: (dir) => write(() => fs.removeDir(dir)),
     createFile: (file) => {
-      preview?.set(path.resolve(file.path, file.fileName), file.content);
+      preview?.set(path.join(file.path, file.fileName), file.content);
       write(() => fs.createFile(file));
     },
   };
@@ -497,19 +234,22 @@ const generateApiSingle = async (
 
   console.log('📦 Generating api...', 'input:', inputLogLabel);
 
-  const allRoutes = Object.values(generated.configuration.routes)
-    .flat()
-    .filter((routeGroup) => routeGroup != null)
-    .flatMap((routeGroup) =>
-      'routes' in routeGroup ? routeGroup.routes : routeGroup,
-    );
+  const allRoutes = configuration.routes.combined.flatMap(
+    (group) => group.routes,
+  );
 
   const filterEndpoint = unpackFilterOption(
     params.filterEndpoints,
     (route) => route.raw?.operationId || '',
   );
 
+  const componentsContractNames = collectComponentContractNames(
+    swaggerSchema,
+    utils.formatModelName,
+    generated.external,
+  );
   const baseTmplParams: BaseTmplParams = {
+    componentsContractNames,
     ...generated,
     codegenParams: {
       ...params,
@@ -520,7 +260,7 @@ const generateApiSingle = async (
           'mobx-tanstack-query-api',
       },
     },
-    configuration: generated.configuration as GenerateApiConfiguration,
+    configuration,
     formatTSContent: generated.formatTSContent,
     codegenProcess,
     importFileParams,
@@ -989,11 +729,6 @@ export * as ${exportGroupName} from './endpoints';
         }
       : null;
 
-  const componentsContractNames = collectComponentContractNames(
-    swaggerSchema,
-    utils.formatModelName,
-  );
-
   const excludedDataContractNames = computeExcludedDataContractNames({
     reservedDataContractNamesMap,
     componentsContractNames,
@@ -1080,27 +815,19 @@ ${generateExport({ asteriksAt: namespace }, './__exports', params)}
         ? params.removeUnusedTypes.keepTypes
         : undefined,
   };
-  if (params.dataContractsCompiler) {
-    if (!contractsSchema) throw new Error('Missing OpenAPI document');
-    if (preview) {
-      dataContractsContent = await pruneDataContracts(
-        dataContractsContent,
-        preview,
-        {
-          ...pruneOptions,
-          includeExisting: !clean,
-        },
-      );
-    }
-    dataContractsContent = await compileDataContracts(
-      params.dataContractsCompiler,
-      contractsSchema,
+  if (preview) {
+    dataContractsContent = await pruneDataContracts(
       dataContractsContent,
-      baseTmplParams,
-      paths.outputDir,
+      preview,
+      { ...pruneOptions, includeExisting: !clean },
     );
+    const retained = [dataContractsContent, ...preview.values()].join('\n');
+    const unresolved = generated.missing.filter((name) =>
+      new RegExp(`\\b${_.escapeRegExp(name)}\\b`).test(retained),
+    );
+    if (unresolved.length)
+      throw new Error(`Unresolved schema references: ${unresolved.join(', ')}`);
   }
-
   codegenFs.createFile({
     path: paths.outputDir,
     fileName: 'data-contracts.ts',
@@ -1109,7 +836,7 @@ ${generateExport({ asteriksAt: namespace }, './__exports', params)}
   });
   for (const action of pending) action();
 
-  if (!params.dataContractsCompiler && params.removeUnusedTypes) {
+  if (params.removeUnusedTypes && !preview) {
     await removeUnusedTypes(pruneOptions);
   }
 

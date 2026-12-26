@@ -1,6 +1,6 @@
-import type { ParsedRoute } from 'swagger-typescript-api';
 import type { AnyObject } from 'yummies/types';
 import type { CodegenDataUtils } from '../types/codegen-data-utils.js';
+import type { ParsedRoute } from '../types/compiler.js';
 import type {
   EndpointMetaOption,
   GenerateQueryApiParams,

@@ -1,4 +1,4 @@
-import type { GenerateApiConfiguration } from 'swagger-typescript-api';
+import type { GenerateApiConfiguration } from '../../types/compiler.js';
 
 export type EnumStyle = GenerateApiConfiguration['config']['enumStyle'];
 

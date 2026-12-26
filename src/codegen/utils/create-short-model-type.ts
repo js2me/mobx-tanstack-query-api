@@ -1,5 +1,5 @@
-import type { ModelType } from 'swagger-typescript-api';
 import type { PartialKeys } from 'yummies/types';
+import type { ModelType } from '../types/compiler.js';
 import type { TypeInfo } from '../types/type-info.js';
 
 export const createShortModelType = (

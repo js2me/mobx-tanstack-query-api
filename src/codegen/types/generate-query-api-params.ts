@@ -1,15 +1,15 @@
-import type {
-  GenerateApiConfiguration,
-  ParsedRoute,
-  RawRouteInfo,
-} from 'swagger-typescript-api';
+import type { Plugin } from 'swagger-typescript-api';
 import type { AnyObject, Maybe, MaybeFalsy, MaybeFn } from 'yummies/types';
 import type { FullRequestParams } from '../../runtime/http-client.js';
 import type { ChooseOpenApiServerFn } from '../templates/new-endpoint.tmpl/utils/choose-open-api-server.js';
 import type { RemoveUnusedTypesParams } from '../utils/remove-unused-types.js';
 import type { FilterOption } from '../utils/unpack-filter-option.js';
 import type { CodegenDataUtils } from './codegen-data-utils.js';
-import type { DataContractsCompiler } from './data-contracts-compiler.js';
+import type {
+  GenerateApiConfiguration,
+  ParsedRoute,
+  RawRouteInfo,
+} from './compiler.js';
 import type { EndpointData } from './endpoint-data.js';
 import type { ImportFileParams } from './import-file-params.js';
 import type { TypeInfo } from './type-info.js';
@@ -303,8 +303,8 @@ export interface GenerateQueryApiParams {
    */
   enumStyle?: GenerateApiConfiguration['config']['enumStyle'];
 
-  /** Experimental standalone compiler for shared OpenAPI models. Checks compatibility before writing. */
-  dataContractsCompiler?: DataContractsCompiler;
+  /** Customize schema, scalar and enum projection before template rendering. */
+  compilerPlugins?: readonly Plugin[];
 
   otherCodegenParams?: Partial<
     Omit<GenerateApiConfiguration['config'], 'enumStyle'>

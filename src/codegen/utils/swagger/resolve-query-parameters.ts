@@ -1,4 +1,4 @@
-import type { ParsedRoute } from 'swagger-typescript-api';
+import type { ParsedRoute } from '../../types/compiler.js';
 import { parseParamRef } from './parse-param-ref.js';
 import type { OpenAPIParameter, OpenAPISchema } from './types.js';
 

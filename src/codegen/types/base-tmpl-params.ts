@@ -1,11 +1,8 @@
-import type {
-  GenerateApiConfiguration,
-  GenerateApiParams,
-} from 'swagger-typescript-api';
 import type { AnyObject, Defined } from 'yummies/types';
 import type { UnpackedFilterOption } from '../utils/unpack-filter-option.js';
 import type { AllImportFileParams } from './all-import-file-params.js';
 import type { CodegenDataUtils } from './codegen-data-utils.js';
+import type { CodeGenProcess, GenerateApiConfiguration } from './compiler.js';
 import type { GenerateQueryApiParams } from './generate-query-api-params.js';
 
 type DefinedCodegenParams = Omit<GenerateQueryApiParams, 'libImports'> & {
@@ -17,10 +14,9 @@ type DefinedCodegenParams = Omit<GenerateQueryApiParams, 'libImports'> & {
 export interface BaseTmplParams {
   formatTSContent: (content: string) => Promise<string>;
   configuration: GenerateApiConfiguration;
+  componentsContractNames?: Set<string>;
   codegenParams: DefinedCodegenParams;
-  codegenProcess: Parameters<
-    Defined<Defined<GenerateApiParams['hooks']>['onInit']>
-  >['1'];
+  codegenProcess: CodeGenProcess;
   importFileParams: AllImportFileParams;
   utils: CodegenDataUtils;
   swaggerSchema: AnyObject;

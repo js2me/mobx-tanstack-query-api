@@ -1,223 +1,238 @@
 /** @vitest-environment node */
-
-import {
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  type DataContractsCompiler,
-  type GenerateQueryApiParams,
-  generateApi,
-} from './index.js';
+import { generateApi as reference } from 'swagger-typescript-api-v13';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { generateApi } from './index.js';
+import { checkDataContracts } from './utils/check-data-contracts.js';
 
+async function directory() {
+  const output = await mkdtemp(path.join(tmpdir(), 'compiler-test-'));
+  onTestFinished(() => rm(output, { recursive: true, force: true }));
+  return output;
+}
+const read = (output: string, file = 'data-contracts.ts') =>
+  readFile(path.join(output, file), 'utf8');
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const response = (schema: unknown) => ({
+  description: 'OK',
+  content: { 'application/json': { schema } },
+});
 const document = () => ({
   openapi: '3.0.3',
-  info: { title: 'Pet Store', version: '1' },
+  info: { title: 'Catalog', version: '1' },
   paths: {
-    '/pets': {
+    '/items': {
       get: {
-        operationId: 'listPets',
-        responses: {
-          200: {
-            description: 'OK',
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'array',
-                  items: { $ref: '#/components/schemas/Pet' },
-                },
-              },
-            },
-          },
-        },
+        operationId: 'listItems',
+        tags: ['catalog'],
+        responses: { 200: response({ type: 'array', items: ref('Item') }) },
       },
     },
   },
   components: {
     schemas: {
-      Pet: {
+      State: { type: 'string', enum: ['open', 'closed'] },
+      Item: {
         type: 'object',
+        required: ['id'],
         properties: {
-          id: { type: 'integer', format: 'int64', readOnly: true },
-          name: { type: 'string', 'x-omitempty': false },
-          data: {},
+          id: { type: 'integer', format: 'int64' },
+          state: ref('State'),
+          children: { type: 'array', items: ref('Item') },
         },
       },
     },
   },
 });
 
-const emitted =
-  (content: string): DataContractsCompiler =>
-  async () => ({
-    ok: true,
-    files: [{ path: 'index.ts', content }],
-  });
-
-let output: string;
-const read = (file = 'data-contracts.ts') =>
-  readFileSync(path.join(output, file), 'utf8');
-beforeEach(() => {
-  output = mkdtempSync(path.join(tmpdir(), 'shared-contracts-'));
-});
-afterEach(() => rmSync(output, { recursive: true, force: true }));
-
-describe('dataContractsCompiler', () => {
-  it('uses the effective schema, keeps endpoint output, and hides private helpers', async () => {
-    const config: GenerateQueryApiParams = {
+describe('standalone compiler', () => {
+  it.each(['enum', 'const-enum', 'const', 'union'] as const)(
+    'preserves v13 shared types, runtime values and operations for %s',
+    async (enumStyle) => {
+      const output = await directory();
+      const spec = document();
+      const baseline = await reference({
+        spec: structuredClone(spec),
+        output: false,
+        generateClient: false,
+        typeSuffix: 'DC',
+        sortTypes: true,
+        silent: true,
+        enumStyle,
+      });
+      const route = baseline.configuration.routes.combined?.[0].routes[0];
+      const observed = vi.fn();
+      await generateApi({
+        input: spec,
+        output,
+        enumStyle,
+        compilerPlugins: [
+          {
+            name: 'observe',
+            emitExtra(program) {
+              observed(
+                program.operations.map((op) => [op.operationId, op.path]),
+                program.models.map((m) => m.name),
+              );
+              return [];
+            },
+          },
+        ],
+      });
+      expect(observed).toHaveBeenCalledExactlyOnceWith(
+        [[route?.raw.operationId, route?.request.path]],
+        expect.arrayContaining(['StateDC', 'ItemDC']),
+      );
+      checkDataContracts(
+        baseline.files[0].fileContent,
+        await read(output),
+        output,
+      );
+      expect(await read(output, 'endpoints/list-items.ts')).toContain(
+        'export const listItems = new Endpoint',
+      );
+      expect(spec).toEqual(document());
+    },
+  );
+  it.each(['3.0.3', '3.1.0'])(
+    'uses the compiler for discriminator, composition and negation in %s',
+    async (openapi) => {
+      const output = await directory();
+      const spec = document();
+      const schemas = {
+        ...spec.components.schemas,
+        Page: {
+          type: 'object',
+          properties: { pages: { type: 'integer' } },
+          required: ['pages'],
+        },
+        Variant: {
+          oneOf: [ref('Item'), ref('Page')],
+          discriminator: {
+            propertyName: 'kind',
+            mapping: { item: ref('Item').$ref, page: ref('Page').$ref },
+          },
+        },
+        Search: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+        Allowed: {
+          type: 'string',
+          enum: ['allowed', 'denied'],
+          not: { enum: ['denied'] },
+        },
+        Impossible: { not: {} },
+        ...(openapi === '3.1.0'
+          ? { Numeric: { type: ['string', 'number'], not: { type: 'string' } } }
+          : {}),
+      };
+      await generateApi({
+        input: { ...spec, openapi, components: { schemas } },
+        output,
+      });
+      const result = await read(output);
+      expect(result).toContain('kind: "item"');
+      expect(result).toContain('kind: "page"');
+      expect(result).toContain('type SearchDC = string | number;');
+      expect(result).toContain('type ImpossibleDC = never;');
+      expect(result).not.toContain('"denied"');
+      if (openapi === '3.1.0')
+        expect(result).toContain('type NumericDC = number;');
+    },
+  );
+  it('applies scalar, schema and per-enum overrides after the init hook and mixin', async () => {
+    const output = await directory();
+    const input = document();
+    const format = vi.fn((_raw, name: string) => `${name}Now`);
+    await generateApi({
+      input,
       output,
-      input: document(),
-      dataContractTypeSuffix: 'Model',
-      enumStyle: 'const',
+      enumStyle: 'enum',
       mixinInput: {
         ...document(),
         paths: {},
         components: {
-          schemas: {
-            Color: { type: 'string', enum: ['red'] },
-            Dropped: { type: 'number' },
-          },
+          schemas: { Level: { type: 'string', enum: ['one', 'two'] } },
         },
       },
-      filterTypes: (name) => name.name !== 'DroppedModel',
-    };
-    await generateApi(config);
-    const endpoint = read('endpoints/list-pets.ts');
-    await generateApi({
-      ...config,
-      input: document(),
-      dataContractsCompiler: async (options) => {
-        expect(options.client).toBe(false);
-        expect(options.enumStyle).toBe('const');
-        expect(options.source.value).toMatchObject({
-          paths: {},
-          components: {
-            schemas: {
-              Pet: { required: ['name'] },
-              Color: { type: 'string' },
-            },
+      otherCodegenParams: {
+        hooks: {
+          onInit({ swaggerSchema }) {
+            swaggerSchema.components.schemas.Item.properties.cost = {
+              type: 'string',
+              format: 'money',
+            };
           },
-        });
-        const [plugin] = options.plugins;
-        expect(
-          plugin.proposeName({
-            role: 'model',
-            suggested: 'Pet',
-            source: { pointer: '/components/schemas/Pet' },
-          }),
-        ).toBe('PetModel');
-        expect(plugin.selectEnumStyle({ inline: true })).toBe('union');
-        expect(plugin.mapScalar({ type: 'integer', format: 'int64' })).toBe(
-          'number',
-        );
-        expect(plugin.mapScalar({ type: 'string', format: 'byte' })).toBe(
-          'Blob',
-        );
-        return emitted(`
-        export type PetModel = object & {
-          id?: number; name: DisplayName; data?: unknown; [Symbol.iterator]?: never;
-        };
-        export type DisplayName = Label;
-        export type Label = string;
-        export type DroppedModel = number;
-        export const ColorModel = { Red: "red" } as const;
-        export type ColorModel = (typeof ColorModel)[keyof typeof ColorModel];
-      `)(options);
+          onFormatRouteName: format,
+        },
       },
+      compilerPlugins: [
+        {
+          name: 'custom',
+          mapScalar({ format }) {
+            if (format === 'int64') return 'bigint';
+            if (format === 'money') return { from: 'domain', name: 'Money' };
+          },
+          mapSchema({ source }) {
+            if (source.pointer.endsWith('/properties/children'))
+              return 'string';
+          },
+          selectEnumStyle({ name }) {
+            if (name === 'StateDC') return 'const';
+          },
+        },
+      ],
     });
-    const content = read();
-    expect(content).toContain('export interface PetModel');
-    expect(content).toContain('readonly id?: number');
-    expect(content).toContain('name: DisplayName');
-    expect(content).toContain('type Label = string');
-    expect(content).toContain('data?: any');
-    expect(content).toContain('export const ColorModel');
-    expect(content).not.toMatch(
-      /Symbol.iterator|DroppedModel|export type (DisplayName|Label)/,
+    expect(format).toHaveBeenCalledTimes(1);
+    const result = await read(output);
+    expect(result).toContain('import type { Money } from "domain"');
+    expect(result).toContain('cost?: Money');
+    expect(result).toContain('id: bigint');
+    expect(result).toContain('children?: string');
+    expect(result).toContain('export const StateDC =');
+    expect(result).toContain('export enum LevelDC');
+    expect(await read(output, 'endpoints/list-items-now.ts')).toContain(
+      'export const listItemsNow',
     );
-    expect(read('endpoints/list-pets.ts')).toBe(endpoint);
+    expect(input).toEqual(document());
   });
-
-  it('keeps response components when a private dependency has the same name', async () => {
-    await generateApi({
-      input: {
-        ...document(),
-        openapi: '3.1.0',
-        paths: {},
-        components: {
-          schemas: {
-            Model: { type: 'object', properties: { name: { type: 'string' } } },
-          },
-          responses: {
-            Extra: {
-              description: 'Status',
-              content: { 'application/json': { schema: { type: 'string' } } },
-            },
-          },
-        },
-      },
-      output,
-      dataContractsCompiler: emitted(
-        'export type ModelDC = {name?: ExtraDC}; export type ExtraDC = string;',
-      ),
-    });
-    expect(read()).toContain('name?: ExtraDC');
-    expect(read().match(/type ExtraDC/g)).toHaveLength(1);
-    expect(read()).toContain('export type ExtraDC = string');
-  });
-
-  it('compares only the remaining public models after pruning', async () => {
+  it('defers missing references only when their entire branch is pruned', async () => {
+    const output = await directory();
     const input = document();
-    await generateApi({
-      output,
-      input: {
-        ...input,
-        components: {
-          schemas: { ...input.components.schemas, Unused: { type: 'string' } },
-        },
-      },
-      removeUnusedTypes: true,
-      dataContractTypeSuffix: false,
-      dataContractsCompiler: emitted(
-        'export type Pet = {readonly id?: number; name: string; data?: any};',
-      ),
+    Object.assign(input.components.schemas, {
+      Unused: { type: 'object', properties: { other: ref('Absent') } },
     });
-    expect(read()).toContain('export interface Pet');
-    expect(read()).not.toContain('Unused');
+    await generateApi({ input, output, removeUnusedTypes: true });
+    const successful = await read(output);
+    expect(successful).not.toContain('AbsentDC');
+    Object.assign(input.components.schemas.Item.properties, {
+      other: ref('Absent'),
+    });
+    await expect(
+      generateApi({ input, output, removeUnusedTypes: true }),
+    ).rejects.toThrow(/AbsentDC/);
+    await expect(generateApi({ input, output })).rejects.toThrow();
+    expect(await read(output)).toBe(successful);
   });
-
-  it.each<[DataContractsCompiler, RegExp]>([
-    [
-      async () => ({
-        ok: false,
-        diagnostics: [
-          {
-            code: 'REF_NOT_FOUND',
-            source: { pointer: '/components/schemas/Pet' },
-            message: 'Missing reference',
-          },
-        ],
+  it('does not send schema credentials to a different origin', async () => {
+    const output = await directory();
+    const spec = document();
+    spec.components.schemas.Item.properties.state.$ref =
+      'https://other.example/types.yaml#/State';
+    const fetch = vi.fn(async () => Response.json(spec));
+    vi.stubGlobal('fetch', fetch);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await writeFile(path.join(output, 'keep'), 'original');
+    await expect(
+      generateApi({
+        input: 'https://example.org/spec.yaml',
+        output,
+        fetchSchemaRequestOptions: { headers: { Authorization: 'test' } },
       }),
-      /REF_NOT_FOUND .*Pet Missing reference/,
-    ],
-    [async () => ({ ok: true, files: [] }), /index.ts/],
-    [emitted('export type Other = number;'), /Missing standalone model PetDC/],
-    [emitted('export type PetDC = { name:number; };'), /changed type PetDC/],
-  ])(
-    'rejects compiler failure or incompatible output before clean-up %#',
-    async (dataContractsCompiler, reason) => {
-      writeFileSync(path.join(output, 'data-contracts.ts'), 'previous');
-      await expect(
-        generateApi({ output, input: document(), dataContractsCompiler }),
-      ).rejects.toThrow(reason);
-      expect(readdirSync(output)).toEqual(['data-contracts.ts']);
-      expect(read()).toBe('previous');
-    },
-  );
+    ).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await read(output, 'keep')).toBe('original');
+  });
 });

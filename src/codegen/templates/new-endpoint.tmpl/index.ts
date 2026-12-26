@@ -1,9 +1,9 @@
 import { camelCase, compact, uniq, upperCase, upperFirst } from 'es-toolkit';
-import type { ParsedRoute } from 'swagger-typescript-api';
 import { callFunction } from 'yummies/common';
 import { parser } from 'yummies/parser';
 import type { AnyObject, Maybe } from 'yummies/types';
 import type { BaseTmplParams } from '../../types/base-tmpl-params.js';
+import type { ParsedRoute } from '../../types/compiler.js';
 import type {
   GenerateQueryApiParams,
   MetaInfo,
