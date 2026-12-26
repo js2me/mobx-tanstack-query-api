@@ -9,6 +9,7 @@ import type { ChooseOpenApiServerFn } from '../templates/new-endpoint.tmpl/utils
 import type { RemoveUnusedTypesParams } from '../utils/remove-unused-types.js';
 import type { FilterOption } from '../utils/unpack-filter-option.js';
 import type { CodegenDataUtils } from './codegen-data-utils.js';
+import type { DataContractsCompiler } from './data-contracts-compiler.js';
 import type { EndpointData } from './endpoint-data.js';
 import type { ImportFileParams } from './import-file-params.js';
 import type { TypeInfo } from './type-info.js';
@@ -301,6 +302,9 @@ export interface GenerateQueryApiParams {
    * [**Documentation**](https://js2me.github.io/mobx-tanstack-query-api/codegen/config#enumstyle)
    */
   enumStyle?: GenerateApiConfiguration['config']['enumStyle'];
+
+  /** Experimental standalone compiler for shared OpenAPI models. Checks compatibility before writing. */
+  dataContractsCompiler?: DataContractsCompiler;
 
   otherCodegenParams?: Partial<
     Omit<GenerateApiConfiguration['config'], 'enumStyle'>

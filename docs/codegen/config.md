@@ -364,6 +364,55 @@ With **`union`**, endpoints do not import `Group` / `Tag` (there is nothing to r
 enumStyle: 'const-enum',
 ```
 
+### `dataContractsCompiler` (experimental)
+
+Pass the standalone `generate` function from [swagger-typescript-api #1879](https://github.com/acacode/swagger-typescript-api/pull/1879) to try it for shared models in `data-contracts.ts`. Leave this option unset to keep the current generator. The CLI still needs its v13 dependency for route parsing, endpoint templates, response components, metadata and Zod output.
+
+The following example assumes you built the compiler separately in a sibling directory. Adjust the import to your local build.
+
+```ts
+import { defineConfig } from 'mobx-tanstack-query-api/cli'
+import { generate } from '../swagger-typescript-api/dist/src/index.js'
+
+export default defineConfig({
+  input: './api.yaml',
+  output: './src/api',
+  enumStyle: 'const',
+  dataContractsCompiler: generate,
+})
+```
+
+The compiler receives an in-memory copy after `mixinInput` and `onInit`, with empty paths, no webhooks and `client: false`. Shared models use the configured names and enum style. The adapter keeps inline enum unions, numeric `int64`, `Blob` for byte strings, write-only fields and arrays without tuple bounds. It also preserves existing untyped fields and read-only modifiers. Runtime validation and request serialization stay with the existing pipeline.
+
+To override a specific mapping, prepend your plugin to the defaults. For example, this config requires literal discriminator values on a tagged union.
+
+```ts
+import { defineConfig } from 'mobx-tanstack-query-api/cli'
+import { generate, type Plugin } from '../swagger-typescript-api/dist/src/index.js'
+
+const taggedEvents: Plugin = {
+  name: 'tagged-events',
+  mapSchema({ source }) {
+    if (source.pointer === '/components/schemas/Event') {
+      return { discriminator: 'tagged' }
+    }
+  },
+}
+
+export default defineConfig({
+  input: './api.yaml',
+  output: './src/api',
+  dataContractsCompiler: options => generate({
+    ...options,
+    plugins: [taggedEvents, ...options.plugins],
+  }),
+})
+```
+
+Each opted-in config renders both versions in memory. After filtering and pruning, the CLI checks exported names, two-way TypeScript assignability, object keys and enum members. Missing models, compiler errors or incompatible declarations stop that config before output cleanup. The comparison uses the current input for both generators. Changes to the OpenAPI document itself can still break callers. Check your app against the generated code.
+
+For external references, bundle the input first or provide a base URI and an appropriate reference policy in your callback. Custom v13 hooks that change model types may need matching compiler plugins. TypeScript cannot enforce every JSON Schema constraint, including exclusive membership across overlapping `oneOf` branches.
+
 ### `otherCodegenParams`   
 
 Other codegen params for `swagger-typescript-api` codegen. Use top-level [`enumStyle`](#enumstyle) instead of passing it here.   

@@ -28,10 +28,14 @@ import type {
   MetaInfo,
   RouteBaseInfo,
 } from './types/index.js';
+import { compileDataContracts } from './utils/compile-data-contracts.js';
 import { computeExcludedDataContractNames } from './utils/data-contract-exclusion.js';
 import { DEFAULT_DATA_CONTRACT_TYPE_SUFFIX } from './utils/data-contract-type-suffix.js';
 import { generateExport } from './utils/generate-export.js';
-import { removeUnusedTypes } from './utils/remove-unused-types.js';
+import {
+  pruneDataContracts,
+  removeUnusedTypes,
+} from './utils/remove-unused-types.js';
 import { collectComponentContractNames } from './utils/swagger/collect-component-names.js';
 import {
   createAggregateUserError,
@@ -307,6 +311,7 @@ const generateApiSingle = async (
 
     return inputData;
   };
+  let contractsSchema: AnyObject | undefined;
   let mixinSwaggerSchema: Maybe<AnyObject> = null;
   /** Set in `onInit` so {@link GenerateQueryApiParams.formatEndpointName} can read the schema before `generateApiFromSwagger` resolves. */
   let swaggerSchemaRefForHooks: AnyObject = {};
@@ -354,10 +359,20 @@ const generateApiSingle = async (
 
         swaggerSchemaRefForHooks = resultSwaggerSchema as AnyObject;
 
-        return swaggerTypescriptApiCodegenBaseParams?.hooks?.onInit?.(
-          configuration,
-          codeGenProcessFromInit,
-        );
+        const initialized =
+          swaggerTypescriptApiCodegenBaseParams?.hooks?.onInit?.(
+            configuration,
+            codeGenProcessFromInit,
+          );
+        if (params.dataContractsCompiler) {
+          // Capture the effective schema before v13 extracts operation aliases.
+          contractsSchema = cloneDeep({
+            ...((initialized ?? configuration).swaggerSchema as AnyObject),
+            paths: {},
+          });
+          delete contractsSchema.webhooks;
+        }
+        return initialized;
       },
       onCreateRoute: (routeData) => {
         const routeBaseInfo: RouteBaseInfo = {
@@ -402,23 +417,32 @@ const generateApiSingle = async (
 
   //#endregion
 
-  // Clean output directory after input validation but before writing files.
-  // This ensures old files are only deleted when we know new ones will be written.
+  // Endpoint rendering determines which types belong in data-contracts.ts.
+  // Delay clean-up and writes until those contracts pass the compatibility check.
+  const pending: Array<() => void> = [];
+  const write = (action: () => void) => {
+    if (params.dataContractsCompiler) pending.push(action);
+    else action();
+  };
   const absOutputPath = path.resolve(__execdirname, params.output);
-  if (!vetoedPaths.has(absOutputPath) && !cleanedPaths.has(absOutputPath)) {
-    try {
-      const statInfo = statSync(absOutputPath);
-      if (statInfo.isDirectory()) {
-        rmSync(absOutputPath, { recursive: true, force: true });
+  const clean =
+    !vetoedPaths.has(absOutputPath) && !cleanedPaths.has(absOutputPath);
+  write(() => {
+    if (clean) {
+      try {
+        const statInfo = statSync(absOutputPath);
+        if (statInfo.isDirectory()) {
+          rmSync(absOutputPath, { recursive: true, force: true });
+        }
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code !== 'ENOENT') {
+          throw err;
+        }
       }
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT') {
-        throw err;
-      }
+      cleanedPaths.add(absOutputPath);
     }
-    cleanedPaths.add(absOutputPath);
-  }
+  });
 
   const swaggerSchema = ((generated.configuration as GenerateApiConfiguration)
     .config?.swaggerSchema ??
@@ -442,9 +466,24 @@ const generateApiSingle = async (
     }
   }
 
-  const codegenFs = codegenProcess.fileSystem as any;
-
-  await Promise.resolve(codegenFs.createDir(paths.outputDir));
+  type Output = Pick<
+    BaseTmplParams['codegenProcess']['fileSystem'],
+    'createDir' | 'removeDir' | 'createFile'
+  >;
+  const fs: Output = codegenProcess.fileSystem;
+  const preview =
+    params.dataContractsCompiler && params.removeUnusedTypes
+      ? new Map<string, string>()
+      : undefined;
+  const codegenFs: Output = {
+    createDir: (dir) => write(() => fs.createDir(dir)),
+    removeDir: (dir) => write(() => fs.removeDir(dir)),
+    createFile: (file) => {
+      preview?.set(path.resolve(file.path, file.fileName), file.content);
+      write(() => fs.createFile(file));
+    },
+  };
+  codegenFs.createDir(paths.outputDir);
 
   const filterTypes = unpackFilterOption(
     params.filterTypes,
@@ -460,6 +499,7 @@ const generateApiSingle = async (
 
   const allRoutes = Object.values(generated.configuration.routes)
     .flat()
+    .filter((routeGroup) => routeGroup != null)
     .flatMap((routeGroup) =>
       'routes' in routeGroup ? routeGroup.routes : routeGroup,
     );
@@ -960,18 +1000,10 @@ export * as ${exportGroupName} from './endpoints';
     modelTypes: generated.configuration.modelTypes as AnyObject[],
   });
 
-  const dataContractsContent = await dataContractsFileTmpl({
+  let dataContractsContent = await dataContractsFileTmpl({
     ...baseTmplParams,
     excludedDataContractNames,
   });
-
-  codegenFs.createFile({
-    path: paths.outputDir,
-    fileName: 'data-contracts.ts',
-    withPrefix: false,
-    content: dataContractsContent,
-  });
-
   if (hasZodContractsFile && swaggerSchema?.components?.schemas) {
     const contractsTsContent = buildCentralZodContractsFile({
       componentsSchemas: swaggerSchema?.components?.schemas as Record<
@@ -1041,14 +1073,44 @@ ${generateExport({ asteriksAt: namespace }, './__exports', params)}
     }
   }
 
-  if (params.removeUnusedTypes) {
-    await removeUnusedTypes({
-      directory: paths.outputDir,
-      keepTypes:
-        params.removeUnusedTypes === true
-          ? undefined
-          : params.removeUnusedTypes.keepTypes,
-    });
+  const pruneOptions = {
+    directory: paths.outputDir,
+    keepTypes:
+      typeof params.removeUnusedTypes === 'object'
+        ? params.removeUnusedTypes.keepTypes
+        : undefined,
+  };
+  if (params.dataContractsCompiler) {
+    if (!contractsSchema) throw new Error('Missing OpenAPI document');
+    if (preview) {
+      dataContractsContent = await pruneDataContracts(
+        dataContractsContent,
+        preview,
+        {
+          ...pruneOptions,
+          includeExisting: !clean,
+        },
+      );
+    }
+    dataContractsContent = await compileDataContracts(
+      params.dataContractsCompiler,
+      contractsSchema,
+      dataContractsContent,
+      baseTmplParams,
+      paths.outputDir,
+    );
+  }
+
+  codegenFs.createFile({
+    path: paths.outputDir,
+    fileName: 'data-contracts.ts',
+    withPrefix: false,
+    content: dataContractsContent,
+  });
+  for (const action of pending) action();
+
+  if (!params.dataContractsCompiler && params.removeUnusedTypes) {
+    await removeUnusedTypes(pruneOptions);
   }
 
   console.log('✅ Codegen completed successfully:', paths.outputDir);
