@@ -16,6 +16,8 @@
 
 API codegen from swagger for `mobx-tanstack-query`    
 
+[Make a one-time donation on Boosty](https://boosty.to/js2me/donate)
+
 ## [Read the docs →](https://js2me.github.io/mobx-tanstack-query-api/)   
 
 
