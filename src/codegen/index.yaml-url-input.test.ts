@@ -223,7 +223,7 @@ describe('generateApi with YAML URL input', () => {
       path.join(os.tmpdir(), 'mobx-tanstack-query-api-yaml-url-'),
     );
 
-    server = createServer((req, res) => {
+    server = createServer((_req, res) => {
       res.statusCode = 200;
       res.setHeader('Content-Type', 'text/yaml');
       res.end(petstoreYaml);

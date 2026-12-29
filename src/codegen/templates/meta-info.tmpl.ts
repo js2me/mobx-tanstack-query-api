@@ -16,15 +16,11 @@ export const metaInfoTmpl = async ({
   utils,
   formatTSContent,
   codegenParams,
-  ...other
 }: MetaInfoTmplParams) => {
   const metaInfoEnumStyle = codegenParams.enumStyle ?? 'const-enum';
 
   const tagsMap = new Map<string, AnyObject>(
-    (other as any).configuration?.apiConfig?.tags?.map((it: AnyObject) => [
-      it.name,
-      it,
-    ]),
+    swaggerSchema.tags?.map((it: AnyObject) => [it.name, it]),
   );
   const apiServers = Array.isArray(swaggerSchema?.servers)
     ? swaggerSchema.servers

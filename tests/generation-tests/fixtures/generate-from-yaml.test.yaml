@@ -488,6 +488,11 @@ components:
           schema:
             $ref: '#/components/schemas/ProblemArtifact'
   schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
     NodePageEnvelope:
       type: object
       required: [rows, pageInfo]

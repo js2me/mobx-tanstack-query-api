@@ -1,5 +1,5 @@
 import { camelCase } from 'es-toolkit';
-import type { ParsedRoute } from 'swagger-typescript-api';
+import type { ParsedRoute } from '../../types/compiler.js';
 import { DEFAULT_DATA_CONTRACT_TYPE_SUFFIX } from '../data-contract-type-suffix.js';
 import { collectRefs } from '../swagger/collect-refs.js';
 import { parseRef } from '../swagger/parse-ref.js';

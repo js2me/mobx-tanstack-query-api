@@ -1,5 +1,11 @@
 import path from 'node:path';
-import { type ExportedDeclarations, Node, Project, SyntaxKind } from 'ts-morph';
+import {
+  type ExportedDeclarations,
+  Node,
+  Project,
+  type SourceFile,
+  SyntaxKind,
+} from 'ts-morph';
 import {
   type FilterOption,
   unpackFilterOption,
@@ -10,24 +16,22 @@ export interface RemoveUnusedTypesParams {
   keepTypes?: FilterOption<(typeName: string) => boolean>;
 }
 
-const removeUnusedTypesItteration = async ({
-  directory,
-  keepTypes,
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: iterative AST traversal
-}: RemoveUnusedTypesParams) => {
-  const project = new Project();
+function outputProject(directory: string, includeExisting: boolean) {
+  const project = new Project({ useInMemoryFileSystem: !includeExisting });
+  if (includeExisting) {
+    project.addSourceFilesAtPaths([
+      path.join(directory, '**/*.ts'),
+      path.join(directory, '**/*.tsx'),
+    ]);
+  }
+  return project;
+}
 
-  project.addSourceFilesAtPaths([
-    path.join(directory, '**/*.ts'),
-    path.join(directory, '**/*.tsx'),
-  ]);
-
-  const dataContractsSourceFile = project.getSourceFile((sourceFile) =>
-    sourceFile.getFilePath().includes(`${directory}/data-contracts.ts`),
-  );
-
-  if (!dataContractsSourceFile) return;
-
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: iterative AST traversal
+function pruneIteration(
+  dataContractsSourceFile: SourceFile,
+  keepTypes: RemoveUnusedTypesParams['keepTypes'],
+) {
   const exportedDeclarations =
     dataContractsSourceFile.getExportedDeclarations();
   const candidateTypes = new Map<string, ExportedDeclarations[]>();
@@ -45,9 +49,8 @@ const removeUnusedTypesItteration = async ({
     }
   }
 
-  if (candidateTypes.size === 0) return;
+  if (candidateTypes.size === 0) return 0;
 
-  let replacedBrokenAliases = 0;
   for (const typeAlias of dataContractsSourceFile.getTypeAliases()) {
     const typeNode = typeAlias.getTypeNode();
     if (!typeNode || !Node.isTypeReference(typeNode)) {
@@ -60,12 +63,12 @@ const removeUnusedTypesItteration = async ({
       !candidateTypes.has(referencedTypeName)
     ) {
       typeAlias.setType('any');
-      replacedBrokenAliases++;
     }
   }
 
   const usedTypes = new Set<string>();
-  const externalFiles = project
+  const externalFiles = dataContractsSourceFile
+    .getProject()
     .getSourceFiles()
     .filter((sf) => sf !== dataContractsSourceFile);
 
@@ -154,16 +157,54 @@ const removeUnusedTypesItteration = async ({
     }
   }
 
-  if (removedCount > 0 || replacedBrokenAliases > 0) {
-    await dataContractsSourceFile.save();
-  }
-
   return removedCount;
-};
+}
 
-export const removeUnusedTypes = async (params: RemoveUnusedTypesParams) => {
-  while (true) {
-    const removedCount = (await removeUnusedTypesItteration(params)) ?? 0;
-    if (removedCount === 0) break;
+function prune(
+  source: SourceFile,
+  keepTypes: RemoveUnusedTypesParams['keepTypes'],
+) {
+  // Removing a declaration can expose a broken alias on the next pass.
+  while (pruneIteration(source, keepTypes) > 0) {
+    // Repeat until no more declarations are removed.
   }
+}
+
+/** Preview the legacy output before checking a replacement, without saving it. */
+export async function pruneDataContracts(
+  content: string,
+  files: ReadonlyMap<string, string>,
+  {
+    directory,
+    keepTypes,
+    includeExisting,
+  }: RemoveUnusedTypesParams & { includeExisting: boolean },
+): Promise<string> {
+  const project = outputProject(directory, includeExisting);
+  for (const [filename, text] of files) {
+    if (filename.endsWith('.ts') || filename.endsWith('.tsx')) {
+      project.createSourceFile(filename, text, { overwrite: true });
+    }
+  }
+
+  const source = project.createSourceFile(
+    path.resolve(directory, 'data-contracts.ts'),
+    content,
+    { overwrite: true },
+  );
+  prune(source, keepTypes);
+  return source.getFullText();
+}
+
+export const removeUnusedTypes = async ({
+  directory,
+  keepTypes,
+}: RemoveUnusedTypesParams) => {
+  const project = outputProject(directory, true);
+  const source = project.getSourceFile(
+    path.resolve(directory, 'data-contracts.ts'),
+  );
+  if (!source) return;
+  prune(source, keepTypes);
+  if (!source.isSaved()) await source.save();
 };

@@ -8,6 +8,7 @@ import {
 
 const utils: CodegenDataUtils = {
   Ts: null,
+  formatDescription: text => text,
   _: _,
   getInlineParseContent: () => '',
   formatModelName: (modelName) => modelName,

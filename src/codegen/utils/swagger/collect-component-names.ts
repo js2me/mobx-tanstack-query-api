@@ -16,6 +16,7 @@ import type { AnyObject } from 'yummies/types';
 export function collectComponentContractNames(
   swaggerSchema: AnyObject | undefined,
   formatModelName: (name: string) => string,
+  external?: ReadonlySet<string>,
 ): Set<string> {
   const result = new Set<string>();
   const components = (swaggerSchema as AnyObject | undefined)?.components as
@@ -32,6 +33,7 @@ export function collectComponentContractNames(
       continue;
     }
     for (const componentName of Object.keys(section)) {
+      if (external?.has(componentName)) continue;
       const formatted = formatModelName(componentName);
       if (typeof formatted === 'string') {
         result.add(formatted);

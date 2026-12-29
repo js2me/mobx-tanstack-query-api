@@ -349,14 +349,14 @@ export const v1GetById = new Endpoint<...>
 
 Type: `"enum" | "union" | "const" | "const-enum"`
 
-How enums from the OpenAPI spec are emitted in `data-contracts.ts`, and how `Group` / `Tag` are emitted in `meta-info.ts`. Schema enums are handled by [`swagger-typescript-api`](https://acacode.github.io/swagger-typescript-api/interfaces/GenerateApiConfiguration.html); `Group` / `Tag` follow the same setting in this generator.
+How enums from the OpenAPI spec are emitted in `data-contracts.ts`, and how `Group` / `Tag` are emitted in `meta-info.ts`. The compiler handles schema enums. The generator follows the same setting for `Group` and `Tag`.
 
 - **`enum`** — TypeScript `enum`.
 - **`const-enum`** — `const enum`.
 - **`union`** — union of literals (`type X = "a" | "b"`).
 - **`const`** — `as const` object and a type alias from its values.
 
-If the option is not set, `data-contracts.ts` uses the swagger-typescript-api default (`enum`), while `meta-info.ts` still uses `const-enum` for `Group` and `Tag`. Pass `enumStyle` in config when you need the same style in both files.
+By default, the MobX generator uses `enum` in `data-contracts.ts` and `const-enum` for `Group` and `Tag` in `meta-info.ts`. Set `enumStyle` to use the same style in both files.
 
 With **`union`**, endpoints do not import `Group` / `Tag` (there is nothing to reference at runtime). With the other values, `tags` and `group` use members like `Tag.Pets`.
 
@@ -364,10 +364,47 @@ With **`union`**, endpoints do not import `Group` / `Tag` (there is nothing to r
 enumStyle: 'const-enum',
 ```
 
-### `otherCodegenParams`   
+### `compilerPlugins`
 
-Other codegen params for `swagger-typescript-api` codegen. Use top-level [`enumStyle`](#enumstyle) instead of passing it here.   
-See [swagger-typescript-api docs](https://acacode.github.io/swagger-typescript-api/interfaces/GenerateApiConfiguration.html) for more info.   
+The CLI compiles the entire Swagger 2 or OpenAPI 3 document once. The same program supplies shared models, request parameters, request bodies and responses. Existing MobX templates still control files, imports, grouping, metadata and Zod schemas. No compiler callback is required.
+
+This draft pins [swagger-typescript-api #1879](https://github.com/acacode/swagger-typescript-api/pull/1879) to a source revision until the compiler is released. For a source checkout, install Bun 1.5 and run `pnpm install --frozen-lockfile` with Node 24.8.0 or later in the 24.x series. The packaging step uses Bun. Run the built CLI with Node.
+
+Use `compilerPlugins` to override individual choices. The compiler consults plugins in array order. Return `undefined` to keep the next rule or the default. The compatibility defaults use `number` for int64, `Blob` for byte strings and literal unions for inline enums.
+
+When `mapSchema` returns a schema projection, supply `discriminator: 'tagged'`, `omitUndeclaredRequired`, or both. Return `undefined` if neither applies. The compiler rejects an empty projection.
+
+```ts
+import { defineConfig } from 'mobx-tanstack-query-api/cli'
+
+export default defineConfig({
+  input: './openapi.yaml',
+  output: './generated',
+  enumStyle: 'enum',
+  compilerPlugins: [{
+    name: 'catalog-types',
+    mapScalar({ format }) {
+      if (format === 'money') return { from: '@app/domain', name: 'Money' }
+    },
+    mapSchema({ source }) {
+      if (source.pointer === '/components/schemas/Item/properties/id') {
+        return 'string'
+      }
+    },
+    selectEnumStyle({ name }) {
+      if (name === 'StateDC') return 'const'
+    },
+  }],
+})
+```
+
+These hooks change TypeScript declarations. Ensure your HTTP client produces the corresponding runtime values. The CLI writes its own templates and does not publish arbitrary extra plugin files. TypeScript cannot enforce every JSON Schema validation rule, including exclusive membership in overlapping `oneOf` alternatives.
+
+Relative references in files resolve inside the entry document's directory, including subdirectories. HTTP references stay on the same origin. GitLab repository file URLs retain the revision and encoded path. Use `fetchSchemaRequestOptions` for request headers. Supply an already bundled document for in-memory input with external references.
+
+### `otherCodegenParams`
+
+This compatibility option accepts the fields described by `CompilerConfig` in `mobx-tanstack-query-api/cli`. It includes model naming, parameter extraction, `primitiveTypeConstructs` and hooks such as `onInit`, `onCreateComponent`, `onFormatRouteName`, `onCreateRoute` and `onPrepareConfig`. Use top-level [`enumStyle`](#enumstyle) and [`compilerPlugins`](#compilerplugins) for compiler customization. Options specific to the old standalone HTTP client and its templates are outside this API.
 
 ### `filterTypes`   
 
@@ -594,11 +631,11 @@ Codegen collects three arrays (possibly empty):
 | --- | --- |
 | `root` | Top-level `servers` |
 | `path` | `servers` on the path item for this route |
-| `route` | `servers` on the operation (swagger-typescript-api exposes this on `route.raw`) |
+| `route` | `servers` on the operation (available on `route.raw`) |
 
 **Signature:** `(route, servers, swaggerSchema) => OpenApiServer \| false \| null \| undefined`
 
-- **`route`** — the parsed route (`ParsedRoute` from `swagger-typescript-api`).
+- **`route`** — the parsed route (`ParsedRoute` from `mobx-tanstack-query-api/cli`).
 - **`servers`** — `{ root, path, route }` as in the table above; each value is an `OpenApiServer[]`.
 - **`swaggerSchema`** — the full OpenAPI root object for this run.
 
@@ -613,7 +650,7 @@ The selected server’s `url` is then passed through [`formatBaseUrl`](#formatba
 Example — always use the root server URL:
 
 ```ts
-import type { ParsedRoute } from 'swagger-typescript-api';
+import type { ParsedRoute } from 'mobx-tanstack-query-api/cli';
 
 chooseServer: (_route, { root }) => root.at(-1),
 ```

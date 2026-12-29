@@ -1,4 +1,4 @@
-import type { ParsedRoute } from 'swagger-typescript-api';
+import type { ParsedRoute } from '../../../types/compiler.js';
 import { parseComponentRef } from '../../../utils/swagger/parse-component-ref.js';
 import { parseRef } from '../../../utils/swagger/parse-ref.js';
 

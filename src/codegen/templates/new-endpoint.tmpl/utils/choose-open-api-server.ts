@@ -1,6 +1,6 @@
 import { last } from 'es-toolkit';
-import type { ParsedRoute } from 'swagger-typescript-api';
 import type { AnyObject, Maybe } from 'yummies/types';
+import type { ParsedRoute } from '../../../types/compiler.js';
 
 export interface OpenApiServerVariable {
   default: string;
@@ -85,12 +85,9 @@ function collectOpenApiServers(
       ? (pathItem.servers as OpenApiServer[])
       : [];
   const routeLevel: OpenApiServer[] =
-    // @ts-expect-error operation-level servers
     Array.isArray(parsedRoute.raw?.servers) &&
-    // @ts-expect-error operation-level servers
     parsedRoute.raw.servers.length > 0
-      ? // @ts-expect-error
-        (parsedRoute.raw.servers as OpenApiServer[])
+      ? (parsedRoute.raw.servers as OpenApiServer[])
       : [];
 
   return { root, path, route: routeLevel };

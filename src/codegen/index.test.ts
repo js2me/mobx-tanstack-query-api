@@ -48,9 +48,9 @@ const kebabCase = (value: string): string =>
     .replace(/[\s_]+/g, '-')
     .toLowerCase();
 
-vi.mock('swagger-typescript-api', () => {
+vi.mock('./compiler/index.js', () => {
   return {
-    generateApi: vi.fn(async (config: any) => {
+    compileApi: vi.fn(async () => {
       const codegenProcess = {
         fileSystem: {
           cleanDir: mocks.cleanDir,
@@ -68,11 +68,11 @@ vi.mock('swagger-typescript-api', () => {
         }),
       };
 
-      config.hooks?.onInit?.({ swaggerSchema: {} }, codegenProcess);
-      config.hooks?.onPrepareConfig?.({ routes: { combined: [] } });
-
       return {
+        codegenProcess,
         configuration: {
+          config: { swaggerSchema: {} },
+          utils: codegenProcess.getRenderTemplateData().utils,
           modelTypes: [],
           routes: {
             combined: [
@@ -144,8 +144,8 @@ vi.mock('./utils/remove-unused-types.js', () => {
   };
 });
 
-import { generateApi as swaggerCodegen } from 'swagger-typescript-api';
 import { defineConfig } from '../cli/utils/define-config.js';
+import { compileApi as swaggerCodegen } from './compiler/index.js';
 import { generateApi } from './index.js';
 
 const minimalOpenApi = {

@@ -61,9 +61,7 @@ describe('generateApi url input with mocked fetch', () => {
     ).rejects.toMatchObject({
       message: `⛔ failed to load swagger schema based on input ${badUrl}`,
       cause: expect.objectContaining({
-        message: expect.stringContaining(
-          "Cannot create property 'info' on string",
-        ),
+        message: expect.stringContaining('Unsupported swagger/OpenAPI version'),
       }),
     });
 

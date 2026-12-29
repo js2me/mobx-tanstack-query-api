@@ -11,7 +11,9 @@ export const dataContractsFileTmpl = async (
 ) => {
   const { config, modelTypes } = params.configuration;
 
-  const contractDefinitions: string[] = [];
+  const contractDefinitions: string[] = [
+    ...(params.configuration.imports ?? []),
+  ];
 
   if (config.internalTemplateOptions?.addUtilRequiredKeysType) {
     contractDefinitions.push(
