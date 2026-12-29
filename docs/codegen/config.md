@@ -356,7 +356,7 @@ How enums from the OpenAPI spec are emitted in `data-contracts.ts`, and how `Gro
 - **`union`** — union of literals (`type X = "a" | "b"`).
 - **`const`** — `as const` object and a type alias from its values.
 
-If the option is not set, `data-contracts.ts` uses the swagger-typescript-api default (`enum`), while `meta-info.ts` still uses `const-enum` for `Group` and `Tag`. Pass `enumStyle` in config when you need the same style in both files.
+By default, the MobX generator uses `enum` in `data-contracts.ts` and `const-enum` for `Group` and `Tag` in `meta-info.ts`. Set `enumStyle` to use the same style in both files.
 
 With **`union`**, endpoints do not import `Group` / `Tag` (there is nothing to reference at runtime). With the other values, `tags` and `group` use members like `Tag.Pets`.
 
@@ -368,9 +368,11 @@ enumStyle: 'const-enum',
 
 The CLI compiles the entire Swagger 2 or OpenAPI 3 document once. The same program supplies shared models, request parameters, request bodies and responses. Existing MobX templates still control files, imports, grouping, metadata and Zod schemas. No compiler callback is required.
 
-This draft pins [swagger-typescript-api #1879](https://github.com/acacode/swagger-typescript-api/pull/1879) to a source revision until the compiler is released. For a source checkout, install Bun 1.5 and run `pnpm install --frozen-lockfile` with Node 24. The packaging step uses Bun. Run the built CLI with Node.
+This draft pins [swagger-typescript-api #1879](https://github.com/acacode/swagger-typescript-api/pull/1879) to a source revision until the compiler is released. For a source checkout, install Bun 1.5 and run `pnpm install --frozen-lockfile` with Node 24.8.0 or later in the 24.x series. The packaging step uses Bun. Run the built CLI with Node.
 
 Use `compilerPlugins` to override individual choices. The compiler consults plugins in array order. Return `undefined` to keep the next rule or the default. The compatibility defaults use `number` for int64, `Blob` for byte strings and literal unions for inline enums.
+
+When `mapSchema` returns a schema projection, supply `discriminator: 'tagged'`, `omitUndeclaredRequired`, or both. Return `undefined` if neither applies. The compiler rejects an empty projection.
 
 ```ts
 import { defineConfig } from 'mobx-tanstack-query-api/cli'

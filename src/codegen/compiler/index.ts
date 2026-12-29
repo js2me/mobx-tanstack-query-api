@@ -118,11 +118,12 @@ async function compile(
             schema.discriminator &&
             'mapping' in schema.discriminator &&
             (schema.oneOf || schema.anyOf);
-          if (tagged || missing.length)
+          if (tagged)
             return {
-              ...(tagged ? { discriminator: 'tagged' as const } : {}),
+              discriminator: 'tagged',
               ...(missing.length ? { omitUndeclaredRequired: missing } : {}),
             };
+          if (missing.length) return { omitUndeclaredRequired: missing };
         },
         mapScalar({ type, format }) {
           if (type === 'integer' && format === 'int64') return 'number';

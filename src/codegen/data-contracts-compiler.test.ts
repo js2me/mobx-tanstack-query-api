@@ -140,6 +140,39 @@ describe('standalone compiler', () => {
         expect(result).toContain('type NumericDC = number;');
     },
   );
+  it('preserves discriminator tags while omitting undeclared required fields', async () => {
+    const output = await directory();
+    const input = document();
+    input.components.schemas.Item.required.push('removedId');
+    Object.assign(input.components.schemas, {
+      Variant: {
+        oneOf: [ref('Item')],
+        required: ['removedFlag'],
+        discriminator: {
+          propertyName: 'kind',
+          mapping: { item: ref('Item').$ref },
+        },
+      },
+    });
+    let contracts = '';
+    await generateApi({
+      input,
+      output,
+      compilerPlugins: [
+        {
+          name: 'inspect-projections',
+          emitExtra({ files }) {
+            contracts = files.map((file) => file.content).join('\n');
+            return [];
+          },
+        },
+      ],
+    });
+    expect(contracts).toContain('kind: "item"');
+    expect(contracts).toContain('id: number');
+    expect(contracts).not.toContain('removedId:');
+    expect(contracts).not.toContain('removedFlag:');
+  });
   it('applies scalar, schema and per-enum overrides after the init hook and mixin', async () => {
     const output = await directory();
     const input = document();

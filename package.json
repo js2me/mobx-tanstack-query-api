@@ -76,7 +76,7 @@
     "jiti": "^2.7.0",
     "mobx-tanstack-query": "^7.4.0 || ^8.0.0",
     "qs": "^6.15.3",
-    "swagger-typescript-api": "github:acacode/swagger-typescript-api#23d7f26da6f137aa9fbdd1f4cd89a923893a8fae",
+    "swagger-typescript-api": "github:acacode/swagger-typescript-api#9d77a3ab7c6f10ff3f400b9977e272f3cd0c8a38",
     "ts-morph": "^28.0.0",
     "yaml": "^2.9.1",
     "yummies": "^7.23.2"
